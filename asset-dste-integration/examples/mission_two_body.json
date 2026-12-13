@@ -1,0 +1,37 @@
+{
+  "schema": "dste-asset-mission-v1",
+  "model": {
+    "type": "two_body",
+    "state": ["x", "y", "z", "vx", "vy", "vz"],
+    "controls": ["ux", "uy", "uz"],
+    "options": {
+      "mu_km3_s2": 398600.4418,
+      "lstar_km": 7000.0
+    }
+  },
+  "phases": [
+    {
+      "name": "two_body_transfer",
+      "segments": 60,
+      "transcription": "LGL5",
+      "control_mode": "HighestOrderSpline"
+    }
+  ],
+  "target": {
+    "type": "dste-terminal"
+  },
+  "constraints": {
+    "control_bounds": {
+      "component_max_m_s2": 0.001
+    },
+    "position_bound_nd": 3.0
+  },
+  "objective": {
+    "terms": [
+      {
+        "type": "control_effort",
+        "weight": 1.0
+      }
+    ]
+  }
+}

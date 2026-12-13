@@ -1,0 +1,37 @@
+{
+  "schema": "dste-asset-mission-v1",
+  "model": {
+    "type": "earth_moon_cr3bp",
+    "state": ["x", "y", "z", "vx", "vy", "vz"],
+    "controls": ["ux", "uy", "uz"]
+  },
+  "seed": {
+    "format": "dste_integrated_trajectory"
+  },
+  "phases": [
+    {
+      "name": "transfer",
+      "segments": 100,
+      "time": {
+        "free_final": false
+      }
+    }
+  ],
+  "target": {
+    "type": "dste-terminal"
+  },
+  "constraints": {
+    "control_bounds": {
+      "component_max_m_s2": 0.01
+    },
+    "position_bound_nd": 2.0
+  },
+  "objective": {
+    "terms": [
+      {
+        "type": "control_effort",
+        "weight": 1.0
+      }
+    ]
+  }
+}

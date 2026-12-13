@@ -1,0 +1,48 @@
+{
+  "schema": "dste-asset-mission-v1",
+  "model": {
+    "type": "two_body",
+    "state": ["x", "y", "z", "vx", "vy", "vz"],
+    "controls": ["ux", "uy", "uz"],
+    "options": {
+      "mu_km3_s2": 398600.4418,
+      "lstar_km": 7000.0
+    }
+  },
+  "seed": {
+    "format": "csv"
+  },
+  "phases": [
+    {
+      "name": "orbit_raise",
+      "segments": 80,
+      "transcription": "LGL5",
+      "control_mode": "HighestOrderSpline"
+    }
+  ],
+  "target": {
+    "type": "circular-orbit",
+    "options": {
+      "radius_nd": 1.2,
+      "angle_rad": 0.0
+    }
+  },
+  "constraints": {
+    "control_bounds": {
+      "component_max_m_s2": 0.02
+    },
+    "position_bound_nd": 2.0
+  },
+  "objective": {
+    "terms": [
+      {
+        "type": "control_effort",
+        "weight": 1.0
+      },
+      {
+        "type": "fuel",
+        "weight": 0.1
+      }
+    ]
+  }
+}

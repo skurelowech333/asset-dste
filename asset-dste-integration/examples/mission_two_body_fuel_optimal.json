@@ -1,0 +1,44 @@
+{
+  "schema": "dste-asset-mission-v1",
+  "model": {
+    "type": "two_body",
+    "state": ["x", "y", "z", "vx", "vy", "vz"],
+    "controls": ["ux", "uy", "uz"],
+    "options": {
+      "mu_km3_s2": 398600.4418,
+      "lstar_km": 384400.0
+    }
+  },
+  "phases": [
+    {
+      "name": "fuel_optimal_rendezvous",
+      "segments": 80,
+      "transcription": "LGL5",
+      "control_mode": "HighestOrderSpline"
+    }
+  ],
+  "target": {
+    "type": "user-state",
+    "options": {
+      "state": [0.860, -0.040, 0.000, -0.020, 0.030, 0.000]
+    }
+  },
+  "constraints": {
+    "control_bounds": {
+      "component_max_m_s2": 0.01
+    },
+    "position_bound_nd": 2.0
+  },
+  "objective": {
+    "terms": [
+      {
+        "type": "fuel",
+        "weight": 1.0
+      },
+      {
+        "type": "time",
+        "weight": 0.0
+      }
+    ]
+  }
+}

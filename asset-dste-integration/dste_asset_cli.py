@@ -1,0 +1,1039 @@
+#!/usr/bin/env python3
+"""Small file-based DSTE -> ASSET Earth-Moon CR3BP bridge."""
+
+from __future__ import annotations
+
+import argparse
+import bisect
+import csv
+import json
+import math
+import os
+import re
+import sys
+from pathlib import Path
+
+from mission_config import (
+    apply_cli_defaults,
+    load_mission,
+    resolve_seed_path,
+    validate_mission,
+    write_mission,
+)
+from asset_mission_adapter import (
+    add_reference_tracking_objective,
+    apply_path_constraints,
+    apply_phase_boundaries,
+    configure_controlled_phase,
+    link_phases,
+    split_seed,
+)
+from mission_models import build_powered_two_body, model_time_scale
+
+
+def read_dste(path: Path):
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    metadata = {}
+    rows = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        if "=" in line and not re.match(r"^[+-]?[\d.]", line):
+            key, value = line.split("=", 1)
+            metadata[key.strip()] = value.strip()
+        elif re.match(r"^[+-]?[\d.]", line):
+            values = [float(v) for v in line.replace(",", " ").split()]
+            if len(values) != 7:
+                raise ValueError(f"Expected 7 values in trajectory row; got {len(values)}")
+            rows.append(values)
+
+    required = ("GM1", "GM2", "lstar", "regime")
+    missing = [key for key in required if key not in metadata]
+    if not rows:
+        raise ValueError("No trajectory state rows were found")
+    if missing:
+        raise ValueError(f"Missing required DSTE metadata: {', '.join(missing)}")
+    times = [row[0] for row in rows]
+    if not all(math.isfinite(v) for row in rows for v in row):
+        raise ValueError("Trajectory contains non-finite values")
+    if len(times) < 2 or not all(a < b for a, b in zip(times, times[1:])):
+        raise ValueError("Trajectory time must be strictly increasing")
+    if metadata["regime"].upper() != "P2;TYPE=CR3BP":
+        raise ValueError(f"This example supports P2 CR3BP only; got {metadata['regime']}")
+    return metadata, rows
+
+
+def read_seed_csv(path: Path):
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        required = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
+        if not reader.fieldnames or any(name not in reader.fieldnames for name in required):
+            raise ValueError(f"Seed CSV must include columns: {', '.join(required)}")
+        rows = [
+            [float(row[name]) for name in required]
+            for row in reader
+        ]
+    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
+        raise ValueError("Seed CSV time must be strictly increasing")
+    return {}, rows
+
+
+def read_seed_json(path: Path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and "trajectory" in data:
+        data = data["trajectory"]
+    if not isinstance(data, list):
+        raise ValueError("Seed JSON must contain a trajectory list")
+    rows = []
+    for item in data:
+        if isinstance(item, dict):
+            names = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
+            rows.append([float(item[name]) for name in names])
+        elif isinstance(item, list) and len(item) == 7:
+            rows.append([float(value) for value in item])
+        else:
+            raise ValueError("Each JSON seed row must contain seven values")
+    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
+        raise ValueError("Seed JSON time must be strictly increasing")
+    return {}, rows
+
+
+def read_seed(path: Path, mission=None):
+    seed_format = (mission or {}).get("seed", {}).get("format", "")
+    if seed_format in {"csv", "native_csv"} or path.suffix.lower() == ".csv":
+        return read_seed_csv(path)
+    if seed_format in {"json", "native_json"} or path.suffix.lower() == ".json":
+        return read_seed_json(path)
+    return read_dste(path)
+
+
+def seed_summary(metadata, rows):
+    """Return the normalized seed values shared by inspection and refinement."""
+    return {
+        "metadata": metadata,
+        "samples": len(rows),
+        "time_start_nd": rows[0][0],
+        "time_end_nd": rows[-1][0],
+        "state_order": ["x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd"],
+        "time_order": "increasing",
+    }
+
+
+def write_csv(path: Path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        columns = ["t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd"]
+        if rows and len(rows[0]) == 10:
+            columns.extend(("ux_nd", "uy_nd", "uz_nd"))
+        writer.writerow(columns)
+        writer.writerows(rows)
+
+
+def inspect(args):
+    metadata, rows = read_dste(args.input)
+    summary = seed_summary(metadata, rows)
+    print(json.dumps({
+        "input": str(args.input), "type": "DSTE Integrated Trajectory File",
+        **summary,
+        "handoff": "valid DSTE CR3BP seed; no ASSET solve requested",
+    }, indent=2))
+    if args.csv:
+        write_csv(args.csv, rows)
+        print(f"Wrote {args.csv}")
+
+
+def validate_mission_command(args):
+    mission = load_mission(args.input)
+    print(json.dumps({
+        "mission": str(args.input),
+        "schema": mission.get("schema"),
+        "model": mission["model"]["type"],
+        "phases": [phase["name"] for phase in mission["phases"]],
+        "target": mission.get("target", {}).get("type", "none"),
+        "status": "valid",
+    }, indent=2))
+
+
+def solve_command(args):
+    mission = load_mission(args.mission)
+    seed = resolve_seed_path(args.mission, mission)
+    if not seed.is_file():
+        raise ValueError(f"Mission seed does not exist: {seed}")
+    metadata, rows = read_seed(seed, mission)
+    summary = {
+        "mission": str(args.mission),
+        "seed": str(seed),
+        "model": mission["model"]["type"],
+        "phases": [phase["name"] for phase in mission["phases"]],
+        "target": mission.get("target", {}).get("type", "none"),
+        "seed_samples": len(rows),
+        "time_span_nd": [rows[0][0], rows[-1][0]],
+        "state_min_nd": [min(row[index] for row in rows) for index in range(1, 7)],
+        "state_max_nd": [max(row[index] for row in rows) for index in range(1, 7)],
+        "recommended_position_bound_nd": max(
+            max(abs(row[index]) for row in rows) for index in range(1, 4)
+        ) * 1.1,
+        "dry_run": args.dry_run,
+    }
+    metadata_path = None
+    configured_metadata = mission.get("seed", {}).get("metadata_path")
+    metadata_candidates = (
+        [Path(configured_metadata)] if configured_metadata else []
+    ) + [
+        seed.with_suffix(".metadata.json"),
+        seed.with_suffix(".handoff.json"),
+        seed.parent / "dste_metadata.json",
+    ]
+    for candidate in metadata_candidates:
+        candidate = candidate if candidate.is_absolute() else args.mission.parent / candidate
+        if candidate.is_file():
+            metadata_path = candidate
+            break
+    if metadata_path:
+        summary["dste_metadata"] = str(metadata_path)
+    if args.dry_run:
+        print(json.dumps(summary, indent=2))
+        return 0
+    output_dir = args.output or args.mission.parent / f"{args.mission.stem}_run"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    seed_csv = output_dir / "seed.csv"
+    write_csv(seed_csv, rows)
+    resolved = output_dir / "resolved_mission.json"
+    resolved.write_text(json.dumps(mission, indent=2) + "\n", encoding="utf-8")
+    output = output_dir / "solution.csv"
+    result = main([
+        "refine", str(seed), "--mission", str(args.mission),
+        "--output", str(output),
+    ] + (["--dste-metadata", str(metadata_path)] if metadata_path else []))
+    print(json.dumps({
+        **summary,
+        "output_directory": str(output_dir),
+        "seed_csv": str(seed_csv),
+        "solution": str(output),
+        "report": str(output.with_suffix(".report.json")),
+    }, indent=2))
+    return result
+
+
+def init_mission_command(args):
+    templates = {
+        "cr3bp": {
+            "model": {"type": "earth_moon_cr3bp"},
+            "target": {"type": "dste-terminal"},
+        },
+        "two-body": {
+            "model": {
+                "type": "two_body",
+                "options": {"mu_km3_s2": 398600.4418, "lstar_km": 7000.0},
+            },
+            "target": {"type": "user-state", "options": {"state": [1, 0, 0, 0, 1, 0]}},
+        },
+    }
+    mission = {
+        "schema": "dste-asset-mission-v1",
+        **templates[args.model],
+        "seed": {"path": "seed.dste.txt", "format": "dste"},
+        "phases": [{"name": "main", "segments": 50}],
+        "constraints": {"position_bound_nd": 2.0},
+        "objective": {"terms": [{"type": "control_effort", "weight": 1.0}]},
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    write_mission(args.output, mission)
+    print(f"Wrote mission template: {args.output}")
+    return 0
+
+
+def init_from_dste_command(args):
+    metadata, rows = read_dste(args.input)
+    mission = {
+        "schema": "dste-asset-mission-v1",
+        "seed": {"path": str(args.input.resolve()), "format": "dste"},
+        "model": {
+            "type": "earth_moon_cr3bp",
+            "state": ["x", "y", "z", "vx", "vy", "vz"],
+            "controls": ["ux", "uy", "uz"],
+        },
+        "phases": [{
+            "name": "transfer",
+            "segments": args.segments,
+            "transcription": args.transcription,
+            "control_mode": "HighestOrderSpline",
+        }],
+        "target": {"type": "dste-terminal"},
+        "constraints": {"position_bound_nd": args.position_bound},
+        "objective": {"terms": [{"type": "control_effort", "weight": 1.0}]},
+        "_dste_metadata": metadata,
+        "_seed_summary": seed_summary(metadata, rows),
+    }
+    write_mission(args.output, mission)
+    print(f"Wrote starter mission: {args.output}")
+    return 0
+
+
+def export_dste(args):
+    metadata, _ = read_dste(args.template)
+    with args.input.open(newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        required = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
+        if not reader.fieldnames or any(name not in reader.fieldnames for name in required):
+            raise ValueError(f"ASSET CSV must include columns: {', '.join(required)}")
+        control_cols = ("ux_nd", "uy_nd", "uz_nd")
+        has_controls = all(name in reader.fieldnames for name in control_cols)
+        data = []
+        controls = []
+        for row in reader:
+            state_row = [float(row[name]) for name in required]
+            if not all(math.isfinite(v) for v in state_row):
+                raise ValueError("ASSET state history contains non-finite values")
+            data.append(state_row)
+            if has_controls:
+                controls.append([float(row[name]) for name in control_cols])
+    if len(data) < 2 or not all(a[0] < b[0] for a, b in zip(data, data[1:])):
+        raise ValueError("ASSET time must be strictly increasing and include at least two rows")
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    header = [
+        "DSTE Integrated Trajectory File",
+        f"GM1 = {metadata['GM1']}",
+        f"GM2 = {metadata['GM2']}",
+        f"lstar = {metadata['lstar']}",
+        f"rP2 = {metadata['rP2']}",
+        f"JC = {metadata['JC']}",
+        f"regime={metadata['regime']}",
+    ]
+    lines = header + [" ".join(f"{v:.16E}" for v in row) for row in data]
+    args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    sidecar = None
+    if has_controls:
+        sidecar = args.output.with_suffix(".controls.csv")
+        with sidecar.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(("t_nd", *control_cols))
+            writer.writerows([[row[0], *u] for row, u in zip(data, controls)])
+
+    manifest = {
+        "asset_input": str(args.input), "dste_visualization_file": str(args.output),
+        "samples": len(data), "regime": metadata["regime"],
+        "controls_in_asset_input": has_controls,
+        "controls_sidecar": str(sidecar) if sidecar else None,
+        "jacobi_header": "copied from template; powered trajectory Jacobi constant may vary",
+        "note": "DSTE visualization file contains state history only; control history remains in the companion CSV.",
+    }
+    manifest_path = args.output.with_suffix(".manifest.json")
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(manifest, indent=2))
+
+
+def read_asset_csv(path: Path):
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        required = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
+        if not reader.fieldnames or any(name not in reader.fieldnames for name in required):
+            raise ValueError(f"ASSET CSV must include columns: {', '.join(required)}")
+        rows = []
+        for source_row in reader:
+            row = [float(source_row[name]) for name in reader.fieldnames]
+            if not all(math.isfinite(value) for value in row):
+                raise ValueError("ASSET CSV contains non-finite values")
+            rows.append(row)
+    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
+        raise ValueError("ASSET time must be strictly increasing and include at least two rows")
+    return reader.fieldnames, rows
+
+
+def read_observed_position_bound(path: Path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        observed = data["observed_bounds"]
+        values = [
+            abs(float(observed[key]))
+            for key in ("x_nd_min", "x_nd_max", "y_nd_min", "y_nd_max",
+                        "z_nd_min", "z_nd_max")
+        ]
+    except (KeyError, TypeError, ValueError, OSError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            f"Invalid DSTE metadata JSON or observed_bounds: {path}"
+        ) from exc
+    bound = max(values)
+    if not math.isfinite(bound) or bound <= 0:
+        raise ValueError(f"DSTE observed position bound must be positive: {path}")
+    return bound
+
+
+def resample_asset_history(columns, rows, samples):
+    """Densify ASSET nodes for smoother visualization/export.
+
+    The original collocation nodes remain the authoritative solution. State
+    values use a cubic interpolant when SciPy is available; controls use
+    piecewise-linear interpolation so the visualization does not invent
+    high-frequency actuator behavior.
+    """
+    if samples <= len(rows):
+        return rows
+    import numpy as np
+    from scipy.interpolate import CubicSpline
+
+    source_time = np.asarray([row[0] for row in rows], dtype=float)
+    dense_time = np.linspace(source_time[0], source_time[-1], samples)
+    dense = [dense_time.tolist()]
+    state_indices = range(1, min(7, len(rows[0])))
+    for index in state_indices:
+        values = np.asarray([row[index] for row in rows], dtype=float)
+        dense.append(CubicSpline(source_time, values)(dense_time).tolist())
+    for index in range(7, len(rows[0])):
+        values = np.asarray([row[index] for row in rows], dtype=float)
+        dense.append(np.interp(dense_time, source_time, values).tolist())
+    return [
+        [dense[column][row_index] for column in range(len(dense))]
+        for row_index in range(samples)
+    ]
+
+
+def plot_comparison(args):
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise RuntimeError("Plotting requires matplotlib") from exc
+
+    dste_metadata, dste_rows = read_dste(args.dste)
+    asset_columns, asset_rows = read_asset_csv(args.asset)
+    plotted_asset_rows = asset_rows
+    if args.smooth_samples > len(asset_rows):
+        try:
+            plotted_asset_rows = resample_asset_history(
+                asset_columns, asset_rows, args.smooth_samples
+            )
+        except ImportError:
+            print("SciPy unavailable; plotting raw ASSET nodes", file=sys.stderr)
+    output_dir = args.output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    dste_time = [row[0] for row in dste_rows]
+    dste_xyz = [[row[index] for row in dste_rows] for index in (1, 2, 3)]
+    asset_time = [row[0] for row in plotted_asset_rows]
+    asset_xyz = [[row[index] for row in plotted_asset_rows] for index in (1, 2, 3)]
+
+    fig = plt.figure(figsize=(13, 5.5), constrained_layout=True)
+    ax3d = fig.add_subplot(1, 2, 1, projection="3d")
+    ax3d.plot(*dste_xyz, color="#2166ac", linewidth=1.0, label="DSTE seed")
+    ax3d.plot(*asset_xyz, color="#d6604d", linewidth=2.0, label="ASSET refined")
+    ax3d.scatter(*[values[0] for values in dste_xyz], color="#2166ac", s=18)
+    ax3d.scatter(*[values[-1] for values in asset_xyz], color="#d6604d", s=24)
+    ax3d.set_xlabel("x (nd)")
+    ax3d.set_ylabel("y (nd)")
+    ax3d.set_zlabel("z (nd)")
+    ax3d.set_title("Rotating-frame trajectory")
+    ax3d.legend()
+
+    axxy = fig.add_subplot(1, 2, 2)
+    axxy.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label="DSTE seed")
+    axxy.plot(asset_xyz[0], asset_xyz[1], color="#d6604d", linewidth=2.0, label="ASSET refined")
+    axxy.set_xlabel("x (nd)")
+    axxy.set_ylabel("y (nd)")
+    axxy.set_title("Planar projection")
+    axxy.grid(alpha=0.25)
+    axxy.axis("equal")
+    axxy.legend()
+    fig.savefig(output_dir / "trajectory_comparison.png", dpi=180)
+    plt.close(fig)
+
+    gm1 = float(dste_metadata["GM1"].split()[0])
+    gm2 = float(dste_metadata["GM2"].split()[0])
+    moon_x = 1.0 - gm2 / (gm1 + gm2)
+    moon_radius = float(dste_metadata["rP2"].split()[0])
+    zoom_half_width = max(0.08, 20.0 * moon_radius)
+    fig, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
+    axis.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label="DSTE seed")
+    axis.plot(asset_xyz[0], asset_xyz[1], color="#d6604d", linewidth=2.0, label="ASSET refined")
+    axis.scatter([moon_x], [0.0], color="#555555", s=70, marker="o", label="Secondary body")
+    axis.set_xlim(moon_x - zoom_half_width, moon_x + zoom_half_width)
+    axis.set_ylim(-zoom_half_width, zoom_half_width)
+    axis.set_aspect("equal")
+    axis.set_xlabel("x (nd)")
+    axis.set_ylabel("y (nd)")
+    axis.set_title("Secondary-body vicinity")
+    axis.grid(alpha=0.25)
+    axis.legend()
+    fig.savefig(output_dir / "secondary_body_zoom.png", dpi=180)
+    plt.close(fig)
+
+    fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True, constrained_layout=True)
+    labels = ("x", "y", "z")
+    for index, (axis, label) in enumerate(zip(axes, labels)):
+        axis.plot(dste_time, dste_xyz[index], color="#2166ac", linewidth=1.0, label="DSTE seed")
+        axis.plot(asset_time, asset_xyz[index], color="#d6604d", linewidth=2.0, label="ASSET refined")
+        axis.set_ylabel(f"{label} (nd)")
+        axis.grid(alpha=0.25)
+    axes[0].legend()
+    axes[-1].set_xlabel("time (nd)")
+    fig.suptitle("Position history comparison")
+    fig.savefig(output_dir / "state_comparison.png", dpi=180)
+    plt.close(fig)
+
+    outputs = [
+        "trajectory_comparison.png",
+        "secondary_body_zoom.png",
+        "state_comparison.png",
+    ]
+    controls = ("ux_nd", "uy_nd", "uz_nd")
+    if all(name in asset_columns for name in controls):
+        fig, axis = plt.subplots(figsize=(11, 4.5), constrained_layout=True)
+        for index, name in enumerate(controls, start=7):
+            axis.plot(asset_time, [row[index] for row in plotted_asset_rows], label=name)
+        axis.set_xlabel("time (nd)")
+        axis.set_ylabel("control acceleration (nd)")
+        axis.set_title("ASSET control history")
+        axis.grid(alpha=0.25)
+        axis.legend()
+        fig.savefig(output_dir / "asset_controls.png", dpi=180)
+        plt.close(fig)
+        outputs.append("asset_controls.png")
+
+    if args.smooth_csv and plotted_asset_rows is not asset_rows:
+        write_csv(args.smooth_csv, plotted_asset_rows)
+        outputs.append(str(args.smooth_csv))
+
+    print(json.dumps({
+        "dste": str(args.dste),
+        "asset": str(args.asset),
+        "outputs": [str(output_dir / name) for name in outputs],
+    }, indent=2))
+
+
+def optimize(args):
+    mission = load_mission(args.mission) if args.mission else None
+    metadata, rows = read_seed(args.input, mission)
+    observed_position_bound = (
+        read_observed_position_bound(args.dste_metadata)
+        if args.dste_metadata else None
+    )
+
+    # Support an isolated Windows --target install stored next to this script.
+    runtime = Path(__file__).resolve().parent / "asset_asrl_runtime"
+    if runtime.is_dir():
+        sys.path.insert(0, str(runtime))
+        if os.name == "nt":
+            for dll_dir in (runtime, runtime / "Library" / "bin"):
+                if dll_dir.is_dir():
+                    os.add_dll_directory(str(dll_dir))
+    elif os.name == "nt":
+        # The PyPI wheel depends on cspice.dll and LLVM's libc++/libunwind.
+        # Python 3.8+ does not reliably search PATH for extension DLL
+        # dependencies, so register the common runtime locations explicitly.
+        dll_dirs = [
+            Path(sys.prefix) / "Library" / "bin",
+            Path(sys.prefix) / "Lib" / "site-packages" / "spiceypy" / "utils",
+        ]
+        dll_dirs.extend(Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep))
+        for dll_dir in dll_dirs:
+            if dll_dir.is_dir():
+                os.add_dll_directory(str(dll_dir))
+    try:
+        import asset_asrl as ast
+        from asset_asrl.Astro.AstroModels import CR3BP
+    except ImportError as exc:
+        raise RuntimeError(
+            f"Could not import ASSET ({exc}). Install the official asset-asrl "
+            "package and its Windows runtime dependencies, then rerun this command."
+        ) from exc
+
+    model = mission["model"] if mission else {"type": "earth_moon_cr3bp"}
+    vf = ast.VectorFunctions
+    oc = ast.OptimalControl
+    # DSTE's header uses km^3/s^2 and km; ASSET's CR3BP constructor expects SI.
+    if model["type"] == "earth_moon_cr3bp":
+        if not metadata:
+            raise ValueError("earth_moon_cr3bp requires a DSTE seed with system metadata")
+        gm1 = float(metadata["GM1"].split()[0]) * 1.0e9
+        gm2 = float(metadata["GM2"].split()[0]) * 1.0e9
+        lstar = float(metadata["lstar"].split()[0]) * 1.0e3
+        mu = gm2 / (gm1 + gm2)
+    else:
+        gm1 = gm2 = 0.0
+        lstar = float(model["options"]["lstar_km"]) * 1.0e3
+        mu = 0.0
+    if model["type"] == "two_body":
+        options = model.get("options", {})
+        mu_si = float(options["mu_km3_s2"]) * 1.0e9
+        lstar = float(options["lstar_km"]) * 1.0e3
+        ode, model_tstar = build_powered_two_body(ast, mu_si, lstar)
+        model_lstar, tstar = lstar, model_tstar
+    else:
+        model_lstar, tstar = lstar, math.sqrt(lstar ** 3 / (gm1 + gm2))
+    target_state = None
+    if args.target == "user-state":
+        if not mission:
+            raise ValueError("user-state target requires --mission")
+        target_state = [
+            float(value) for value in mission["target"]["options"]["state"]
+        ]
+    if args.target in ("lunar-circular-orbit", "dste-terminal", "user-state", "circular-orbit"):
+        class PoweredCR3BP(oc.ODEBase):
+            def __init__(self, mass_ratio):
+                xu = oc.ODEArguments(6, 3)
+                x, y, z, vx, vy, vz = xu.XVec().tolist()
+                ux, uy, uz = xu.UVec().tolist()
+                r1 = vf.stack(x + mass_ratio, y, z).norm()
+                r2 = vf.stack(x - 1.0 + mass_ratio, y, z).norm()
+                r13, r23 = r1 * r1 * r1, r2 * r2 * r2
+                ax = 2.0 * vy + x - (1.0 - mass_ratio) * (x + mass_ratio) / r13 - mass_ratio * (x - 1.0 + mass_ratio) / r23 + ux
+                ay = -2.0 * vx + y - (1.0 - mass_ratio) * y / r13 - mass_ratio * y / r23 + uy
+                az = -(1.0 - mass_ratio) * z / r13 - mass_ratio * z / r23 + uz
+                super().__init__(vf.stack(vx, vy, vz, ax, ay, az), 6, 3)
+
+        if model["type"] == "earth_moon_cr3bp":
+            ode = PoweredCR3BP(mu)
+        if args.target == "dste-terminal":
+            # First ASSET check: preserve DSTE's terminal event while adding
+            # the controlled phase. This isolates transcription issues from
+            # mission-target feasibility.
+            target_state = rows[-1][1:]
+        elif args.target == "lunar-circular-orbit":
+            if model["type"] != "earth_moon_cr3bp":
+                raise ValueError("lunar-circular-orbit requires earth_moon_cr3bp")
+            moon_x = 1.0 - mu
+            moon_radius_nd = float(metadata["rP2"].split()[0])
+            target_radius = moon_radius_nd + args.orbit_altitude_km / (lstar / 1.0e3)
+            # Use the DSTE terminal approach direction as the arrival longitude.
+            dx, dy = rows[-1][1] - moon_x, rows[-1][2]
+            angle = math.atan2(dy, dx)
+            rx, ry = target_radius * math.cos(angle), target_radius * math.sin(angle)
+            vc = math.sqrt(mu / target_radius)
+            # Prograde circular inertial velocity converted to the synodic rotating frame.
+            target_state = [moon_x + rx, ry, 0.0, -vc * math.sin(angle) + ry, vc * math.cos(angle) - rx, 0.0]
+        elif args.target == "circular-orbit":
+            options = mission["target"]["options"]
+            radius = float(options["radius_nd"])
+            angle = float(options.get("angle_rad", 0.0))
+            center_x = 1.0 - mu if model["type"] == "earth_moon_cr3bp" else 0.0
+            rx, ry = radius * math.cos(angle), radius * math.sin(angle)
+            vc = 1.0 / math.sqrt(radius)
+            target_state = [
+                center_x + rx, ry, 0.0,
+                -vc * math.sin(angle) + ry,
+                vc * math.cos(angle) - rx, 0.0,
+            ]
+    else:
+        ode = CR3BP(gm1, gm2, lstar)
+
+    # ASSET phase inputs are [six states, time, controls, ODE parameters].
+    # Keeping the original DSTE time values here is important: it fixes the
+    # duration of the handoff and lets ASSET interpolate the seed onto its mesh.
+    guess = [[*row[1:], row[0]] + ([0.0, 0.0, 0.0] if target_state is not None else []) for row in rows]
+    seed_guess = guess
+    solver_status = {"converged": True, "flags": []}
+
+    def solve_phase(position_bound=None, phase_guess=None, phase_target=None):
+        active_guess = phase_guess if phase_guess is not None else guess
+        active_target = phase_target if phase_target is not None else target_state
+        phase = ode.phase(args.transcription)
+        phase.setTraj(active_guess, args.segments)
+        if args.control_mode:
+            phase.setControlMode(args.control_mode)
+        if args.adaptive_mesh:
+            phase.setAdaptiveMesh(True)
+        phase.addBoundaryValue("Front", list(range(6)), active_guess[0][:6])
+        phase.addBoundaryValue("Front", [6], [active_guess[0][6]])
+        if args.free_final_time and active_target is not None:
+            phase.addLUVarBound(
+                "Back", 6, active_guess[0][6] + args.min_time_scale * active_guess[-1][6],
+                active_guess[0][6] + args.max_time_scale * active_guess[-1][6]
+            )
+        else:
+            phase.addBoundaryValue("Back", [6], [active_guess[-1][6]])
+        phase.optimizer.EContol = args.tolerance
+        if active_target is None:
+            flag = phase.solve()
+        else:
+            phase.addBoundaryValue("Back", list(range(6)), active_target)
+            umax_nd = args.max_accel_m_s2 * tstar * tstar / model_lstar
+            configure_controlled_phase(phase, position_bound, umax_nd)
+            u = vf.Arguments(3)
+            phase.addIntegralObjective(
+                args.control_effort_weight * (u[0] ** 2 + u[1] ** 2 + u[2] ** 2),
+                [7, 8, 9],
+            )
+            if args.time_objective_weight:
+                phase.addDeltaTimeObjective(args.time_objective_weight)
+            if args.fuel_objective_weight:
+                phase.addIntegralObjective(
+                    args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12),
+                    [7, 8, 9]
+                )
+            if args.seed_tracking_weight > 0:
+                add_reference_tracking_objective(
+                    phase,
+                    active_guess,
+                    vf.Arguments,
+                    args.seed_tracking_weight,
+                )
+            if mission:
+                apply_path_constraints(phase, mission["constraints"])
+            phase.optimizer.set_PrintLevel(0)
+            flag = phase.optimize()
+        solver_status["flags"].append(str(flag))
+        solver_status["converged"] = (
+            solver_status["converged"]
+            and flag == ast.Solvers.ConvergenceFlags.CONVERGED
+        )
+        return phase.returnTraj()
+
+    def solve_multiphase(position_bound):
+        """Solve mission phases linked at their state/time boundaries."""
+        mission = load_mission(args.mission)
+        phase_defs = mission["phases"]
+        phase_count = len(phase_defs)
+        chunks = split_seed(guess, phase_defs)
+
+        phases = []
+        for phase_index, (phase_def, phase_guess) in enumerate(zip(phase_defs, chunks)):
+            phase = ode.phase(args.transcription)
+            phase.setTraj(phase_guess, int(phase_def.get("segments", args.segments)))
+            if args.control_mode:
+                phase.setControlMode(args.control_mode)
+            if args.adaptive_mesh:
+                phase.setAdaptiveMesh(True)
+            if phase_index == 0 and "initial_state" not in phase_def:
+                phase.addBoundaryValue("Front", list(range(6)), phase_guess[0][:6])
+                phase.addBoundaryValue("Front", [6], [phase_guess[0][6]])
+            phase.addBoundaryValue("Back", [6], [phase_guess[-1][6]])
+            if phase_index == phase_count - 1 and "final_state" not in phase_def:
+                phase.addBoundaryValue("Back", list(range(6)), target_state)
+            apply_phase_boundaries(
+                phase,
+                phase_def,
+                front_state=phase_guess[0][:6] if phase_index == 0 else None,
+                back_state=target_state if phase_index == phase_count - 1 else None,
+            )
+            umax_nd = args.max_accel_m_s2 * tstar * tstar / model_lstar
+            configure_controlled_phase(phase, position_bound, umax_nd)
+            apply_path_constraints(phase, mission["constraints"])
+            u = vf.Arguments(3)
+            phase.addIntegralObjective(
+                args.control_effort_weight * (u[0] ** 2 + u[1] ** 2 + u[2] ** 2),
+                [7, 8, 9],
+            )
+            if args.time_objective_weight:
+                phase.addDeltaTimeObjective(args.time_objective_weight)
+            if args.fuel_objective_weight:
+                phase.addIntegralObjective(
+                    args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12),
+                    [7, 8, 9]
+                )
+            if args.seed_tracking_weight > 0:
+                add_reference_tracking_objective(
+                    phase,
+                    phase_guess,
+                    vf.Arguments,
+                    args.seed_tracking_weight,
+                )
+            phase.optimizer.set_PrintLevel(0)
+            phases.append(phase)
+
+        problem = oc.OptimalControlProblem()
+        for phase in phases:
+            problem.addPhase(phase)
+        link_phases(problem, phases)
+        if args.adaptive_mesh:
+            problem.setAdaptiveMesh(True, True)
+        problem.optimizer.set_PrintLevel(0)
+        flag = problem.optimize()
+        solver_status["flags"].append(str(flag))
+        solver_status["converged"] = (
+            solver_status["converged"]
+            and flag == ast.Solvers.ConvergenceFlags.CONVERGED
+        )
+
+        combined = []
+        for index, phase in enumerate(phases):
+            trajectory = phase.returnTraj()
+            combined.extend(trajectory if index == 0 else trajectory[1:])
+        return combined
+
+    initial_position_bound = observed_position_bound or args.max_position_nd
+    bounds = [initial_position_bound]
+    if target_state is not None and observed_position_bound is None:
+        while bounds[-1] < args.max_position_nd_max:
+            bounds.append(min(args.max_position_nd_max, bounds[-1] * 2.0))
+    solution = None
+    position_bound_used = bounds[-1]
+    stage_targets = [target_state]
+    if args.target == "lunar-circular-orbit" and args.stages > 1:
+        start = rows[-1][1:]
+        stage_targets = [
+            [start[i] + (target_state[i] - start[i]) * stage / args.stages for i in range(6)]
+            for stage in range(1, args.stages + 1)
+        ]
+    stage_guess = guess
+    multiphase = bool(args.mission and len(load_mission(args.mission)["phases"]) > 1)
+    for stage_index, stage_target in enumerate(stage_targets):
+        stage_solution = None
+        for position_bound in bounds:
+            if multiphase and stage_index == len(stage_targets) - 1:
+                stage_solution = solve_multiphase(position_bound)
+            else:
+                stage_solution = solve_phase(position_bound, stage_guess, stage_target)
+            if not stage_solution:
+                raise RuntimeError("ASSET returned an empty trajectory")
+            terminal_residual = (
+                max(abs(stage_solution[-1][i] - stage_target[i]) for i in range(6))
+                if stage_target is not None else 0.0
+            )
+            position_bound_used = position_bound
+            if terminal_residual <= max(args.tolerance * 10.0, 1.0e-8):
+                break
+        solution = stage_solution
+        stage_guess = solution
+        if terminal_residual > max(args.tolerance * 10.0, 1.0e-8):
+            break
+    if not solution:
+        raise RuntimeError("ASSET returned an empty trajectory")
+    has_controls = target_state is not None
+    out_rows = [[point[6], *point[:6], *point[7:10]] if has_controls else [point[6], *point[:6]] for point in solution]
+    write_csv(args.output, out_rows)
+    terminal_delta = [solution[-1][i] - seed_guess[-1][i] for i in range(6)]
+    seed_times = [row[0] for row in rows]
+    max_path_delta = 0.0
+    for point in solution:
+        state = point[:6]
+        t = point[6]
+        right = min(bisect.bisect_left(seed_times, t), len(rows) - 1)
+        left = max(right - 1, 0)
+        if right == left:
+            seed_state = rows[left][1:]
+        else:
+            f = (t - rows[left][0]) / (rows[right][0] - rows[left][0])
+            seed_state = [rows[left][k] + f * (rows[right][k] - rows[left][k]) for k in range(1, 7)]
+        max_path_delta = max(max_path_delta, *(abs(state[i] - seed_state[i]) for i in range(6)))
+    max_control_nd = max((abs(value) for point in solution for value in point[7:10]), default=0.0) if has_controls else None
+    max_control_m_s2 = max_control_nd * lstar / (tstar * tstar) if has_controls else None
+    terminal_residual = max(abs(solution[-1][i] - target_state[i]) for i in range(6)) if has_controls else None
+    converged = (
+        terminal_residual <= max(args.tolerance * 10.0, 1.0e-8)
+        and solver_status["converged"]
+        if has_controls else solver_status["converged"]
+    )
+    max_abs_position = float(max(
+        abs(point[index]) for point in solution for index in range(3)
+    ))
+    position_bound_active = bool(
+        has_controls
+        and max_abs_position >= position_bound_used - max(args.tolerance * 10.0, 1.0e-8)
+    )
+    report = {
+        "input": str(args.input), "output": str(args.output),
+        "model": model,
+        "target": args.target,
+        "target_altitude_km": args.orbit_altitude_km if has_controls and args.target == "lunar-circular-orbit" else None,
+        "free_final_time": args.free_final_time if has_controls else False,
+        "final_time_nd": solution[-1][6],
+        "target_state_nd": target_state,
+        "mission_specification": str(args.mission) if args.mission else None,
+        "objective": {
+            "control_effort_weight": args.control_effort_weight,
+            "seed_deviation_weight": args.seed_tracking_weight,
+        },
+        "transcription": args.transcription,
+        "control_mode": args.control_mode,
+        "adaptive_mesh": args.adaptive_mesh,
+        "method": (
+            f"ASSET {args.transcription} phase with bounded position, "
+            "bounded acceleration controls, reference tracking, and squared-control effort objective"
+            if has_controls else
+            f"ASSET {args.transcription} ballistic phase; fixed DSTE initial state "
+            "and endpoint times; terminal state free"
+        ),
+        "segments": args.segments, "stages": args.stages if has_controls else 0, "output_samples": len(out_rows),
+        "status": "terminal_target_met" if converged and has_controls else "terminal_target_missed" if has_controls else "ballistic_phase_solved",
+        "result_classification": (
+            "CONVERGED_VALID" if converged and has_controls
+            else "CONVERGED_FEASIBILITY" if converged
+            else "TARGET_REACHED_BUT_SOLVER_FAILED" if has_controls and terminal_residual <= 1e-6
+            else "DIVERGED"
+        ),
+        "solver_converged": solver_status["converged"],
+        "solver_flags": solver_status["flags"],
+        "max_state_delta_from_DSTE_seed_nd": max_path_delta,
+        "max_terminal_state_delta_from_DSTE_seed_nd": max(abs(v) for v in terminal_delta),
+        "terminal_target_residual_nd": terminal_residual,
+        "control_bound_m_s2": args.max_accel_m_s2 if has_controls else None,
+        "position_bound_abs_nd": position_bound_used if has_controls else None,
+        "position_bound_initial_nd": initial_position_bound if has_controls else None,
+        "position_bound_source": (
+            str(args.dste_metadata) if has_controls and args.dste_metadata else "cli_default"
+        ),
+        "position_bound_auto_relaxed": position_bound_used > initial_position_bound if has_controls else False,
+        "position_bound_attempts_nd": bounds if has_controls else None,
+        "max_abs_position_nd": max_abs_position,
+        "position_bound_active": position_bound_active,
+        "quality_warning": (
+            "solution reaches the position bound; review path constraints and mission geometry"
+            if position_bound_active else None
+        ),
+        "max_control_component_m_s2": max_control_m_s2,
+        "scope": (
+            "powered DSTE-terminal matching with bounded position and quadratic control-effort objective"
+            if has_controls and args.target == "dste-terminal"
+            else "powered user-defined terminal-state optimization with bounded position and quadratic control-effort objective"
+            if has_controls and args.target == "user-state"
+            else "powered circular-lunar-orbit targeting with bounded position and quadratic control-effort objective"
+            if has_controls
+            else "ballistic CR3BP feasibility transcription; no mission objective or controls"
+        ),
+    }
+    report_path = args.output.with_suffix(".report.json")
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    return 0 if converged else 3
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="dste-asset", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_inspect = sub.add_parser("inspect", help="validate a DSTE file and show its metadata")
+    p_inspect.add_argument("input", type=Path)
+    p_inspect.add_argument("--csv", type=Path, help="also export a plain CSV")
+    p_inspect.set_defaults(func=inspect)
+    p_mission = sub.add_parser(
+        "validate-mission", help="validate a generic mission specification"
+    )
+    p_mission.add_argument("input", type=Path)
+    p_mission.set_defaults(func=validate_mission_command)
+    p_solve = sub.add_parser(
+        "solve", help="solve a mission JSON using its configured seed path"
+    )
+    p_solve.add_argument("mission", type=Path)
+    p_solve.add_argument("--dry-run", action="store_true",
+                         help="validate the seed and print the resolved formulation")
+    p_solve.add_argument("--output", type=Path,
+                         help="run directory (default: <mission>_run)")
+    p_solve.set_defaults(func=solve_command)
+    p_init = sub.add_parser("init-mission", help="write a starter mission JSON")
+    p_init.add_argument("--model", choices=("cr3bp", "two-body"), default="cr3bp")
+    p_init.add_argument("--output", type=Path, default=Path("mission.json"))
+    p_init.set_defaults(func=init_mission_command)
+    p_from_dste = sub.add_parser(
+        "init-from-dste", help="create a starter mission from a DSTE export"
+    )
+    p_from_dste.add_argument("input", type=Path)
+    p_from_dste.add_argument("--output", type=Path, default=Path("mission_from_dste.json"))
+    p_from_dste.add_argument("--segments", type=int, default=100)
+    p_from_dste.add_argument("--transcription", choices=("LGL3", "LGL5", "LGL7"), default="LGL7")
+    p_from_dste.add_argument("--position-bound", type=float, default=2.0)
+    p_from_dste.set_defaults(func=init_from_dste_command)
+    p_export = sub.add_parser("export-dste", help="write an ASSET state history in DSTE's integrated-trajectory format")
+    p_export.add_argument("input", type=Path, help="ASSET CSV solution")
+    p_export.add_argument("--template", type=Path, required=True, help="DSTE trajectory file supplying system metadata")
+    p_export.add_argument("--output", type=Path, default=Path("asset_solution.dste.txt"))
+    p_export.set_defaults(func=export_dste)
+    p_plot = sub.add_parser("plot", help="plot a DSTE seed against an ASSET CSV")
+    p_plot.add_argument("dste", type=Path, help="DSTE integrated trajectory file")
+    p_plot.add_argument("asset", type=Path, help="ASSET solution CSV")
+    p_plot.add_argument("--output-dir", type=Path, default=Path("plots"))
+    p_plot.add_argument(
+        "--smooth-samples", type=int, default=1000,
+        help="dense samples for smooth state plots (0 disables resampling)",
+    )
+    p_plot.add_argument(
+        "--smooth-csv", type=Path,
+        help="also write the densified visualization history as ASSET CSV",
+    )
+    p_plot.set_defaults(func=plot_comparison)
+    p_opt = sub.add_parser("refine", aliases=["optimize"], help="solve a ballistic CR3BP phase with ASSET")
+    p_opt.add_argument("input", type=Path)
+    p_opt.add_argument(
+        "--mission", type=Path,
+        help="generic mission JSON; mission settings override solver defaults",
+    )
+    p_opt.add_argument("--output", type=Path, default=Path("asset_refined.csv"))
+    p_opt.add_argument("--segments", type=int, default=250)
+    p_opt.add_argument(
+        "--transcription", choices=("LGL3", "LGL5", "LGL7"),
+        default="LGL5",
+        help="ASSET collocation transcription; LGL7 gives higher-order arcs",
+    )
+    p_opt.add_argument(
+        "--control-mode",
+        choices=("FirstOrderSpline", "HighestOrderSpline", "BlockConstant"),
+        default="HighestOrderSpline",
+        help="control interpolation used by ASSET",
+    )
+    p_opt.add_argument(
+        "--adaptive-mesh", action="store_true",
+        help="enable ASSET hp-adaptive mesh refinement",
+    )
+    p_opt.add_argument("--tolerance", type=float, default=1e-10)
+    p_opt.add_argument(
+        "--target",
+        choices=("none", "dste-terminal", "lunar-circular-orbit", "user-state", "circular-orbit"),
+        default="none",
+        help="none, match the DSTE endpoint, or target a circular lunar orbit",
+    )
+    p_opt.add_argument(
+        "--stages", type=int, default=5,
+        help="continuation stages from the DSTE endpoint to the lunar target (default: 5)",
+    )
+    p_opt.add_argument("--orbit-altitude-km", type=float, default=100.0)
+    p_opt.add_argument("--max-accel-m-s2", type=float, default=1.0e-2)
+    p_opt.add_argument("--control-effort-weight", type=float, default=1.0)
+    p_opt.add_argument("--seed-tracking-weight", type=float, default=0.0)
+    p_opt.add_argument("--time-objective-weight", type=float, default=0.0)
+    p_opt.add_argument("--fuel-objective-weight", type=float, default=0.0)
+    p_opt.add_argument(
+        "--free-final-time", action="store_true",
+        help="allow powered ASSET solves to vary final time within configured scales",
+    )
+    p_opt.add_argument("--min-time-scale", type=float, default=0.8)
+    p_opt.add_argument("--max-time-scale", type=float, default=1.5)
+    p_opt.add_argument(
+        "--max-position-nd",
+        type=float,
+        default=2.0,
+        help="absolute x/y/z path bound for powered solves (default: 2.0)",
+    )
+    p_opt.add_argument(
+        "--max-position-nd-max",
+        type=float,
+        default=6.0,
+        help="maximum automatic relaxed position bound (default: 6.0)",
+    )
+    p_opt.add_argument(
+        "--dste-metadata",
+        type=Path,
+        help="JSON from DsteMetadataExtractor; use its observed position envelope",
+    )
+    p_opt.set_defaults(func=optimize)
+    args = parser.parse_args(argv)
+    if getattr(args, "mission", None) and args.command in {"refine", "optimize"}:
+        args = apply_cli_defaults(args, load_mission(args.mission))
+    if getattr(args, "segments", 2) < 2:
+        parser.error("--segments must be at least 2")
+    if getattr(args, "smooth_samples", 0) < 0:
+        parser.error("--smooth-samples must be non-negative")
+    if getattr(args, "max_position_nd", 1.0) <= 0:
+        parser.error("--max-position-nd must be positive")
+    if getattr(args, "control_effort_weight", 1.0) < 0:
+        parser.error("--control-effort-weight must be non-negative")
+    if getattr(args, "seed_tracking_weight", 0.0) < 0:
+        parser.error("--seed-tracking-weight must be non-negative")
+    if getattr(args, "max_position_nd_max", 1.0) < getattr(args, "max_position_nd", 1.0):
+        parser.error("--max-position-nd-max must be at least --max-position-nd")
+    if getattr(args, "stages", 1) < 1:
+        parser.error("--stages must be at least 1")
+    if getattr(args, "min_time_scale", 1.0) <= 0 or getattr(args, "max_time_scale", 1.0) < getattr(args, "min_time_scale", 1.0):
+        parser.error("time scales must be positive and max >= min")
+    try:
+        result = args.func(args)
+        if isinstance(result, int):
+            return result
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

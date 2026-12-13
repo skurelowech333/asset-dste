@@ -1,0 +1,50 @@
+schema: dste-asset-mission-v1
+seed:
+  path: C:\Users\N05690\OneDrive - NGC\Desktop\git\asset-dste-integration-main\asset-dste-integration-main\L1transfer_traj.dste.txt
+  format: dste
+model:
+  type: earth_moon_cr3bp
+  state:
+  - x
+  - y
+  - z
+  - vx
+  - vy
+  - vz
+  controls:
+  - ux
+  - uy
+  - uz
+phases:
+- name: transfer
+  segments: 100
+  transcription: LGL7
+  control_mode: HighestOrderSpline
+target:
+  type: dste-terminal
+constraints:
+  position_bound_nd: 2.0
+objective:
+  terms:
+  - type: control_effort
+    weight: 1.0
+_dste_metadata: &id001
+  GM1: '398600.4418'
+  GM2: '4902.801'
+  lstar: '384400.0'
+  rP2: '0.0045'
+  JC: '3.173518408466948'
+  regime: P2;type=CR3BP
+_seed_summary:
+  metadata: *id001
+  samples: 201
+  time_start_nd: 0.0
+  time_end_nd: 7.750563929791
+  state_order:
+  - x_nd
+  - y_nd
+  - z_nd
+  - vx_nd
+  - vy_nd
+  - vz_nd
+  time_order: increasing

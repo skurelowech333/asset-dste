@@ -1,0 +1,488 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{listings}
+\usepackage{hyperref}
+\definecolor{UAcrimson}{HTML}{9E1B32}
+\definecolor{UAnavy}{HTML}{17324D}
+\definecolor{UAgold}{HTML}{C69214}
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{UAnavy},
+  backgroundcolor=\color{gray!5},
+  breaklines=true,
+  showstringspaces=false
+}
+\hypersetup{colorlinks=true,linkcolor=UAcrimson,urlcolor=UAcrimson,citecolor=UAcrimson}
+\title{\textbf{From Preliminary Trajectory Handoffs to Generic Mission Optimization}\\
+\large An Investigation of a DSTE--ASSET Integration Architecture}
+\author{Trajectory Design and Optimization Investigation}
+\date{\today}
+\begin{document}
+\sloppy
+\maketitle
+\begin{abstract}
+This paper documents an engineering investigation into the use of DSTE
+trajectories as initial guesses for configurable ASSET optimal-control
+problems. The work began as a DSTE-to-Earth--Moon CR3BP handoff and evolved
+into a mission-driven adapter architecture. Mission specifications now
+describe models, phases, targets, constraints, objectives, and transcription
+settings independently of the command-line interface. The investigation
+demonstrates ASSET multiphase linking, higher-order LGL
+transcription, adaptive mesh support, seed tracking, user-defined terminal
+states, native CSV/JSON seeds, and a controlled two-body adapter. Results
+show that a DSTE-terminal case naturally reproduces the seed, whereas
+user-defined CR3BP and two-body terminal targets produce materially different
+converged solutions. A fuel-optimal rendezvous case is also documented as a
+nonconverged formulation, identifying continuation and native-seed generation
+as the next necessary steps.
+\end{abstract}
+
+\section{Investigation Objective}
+The objective was not to revalidate ASSET's optimizer. ASSET is an established
+optimal-control framework. The investigation instead addressed whether a
+trajectory handoff tool could formulate different missions without embedding
+one lunar-transfer example in the solver.
+
+The central question was:
+\begin{quote}
+Can a preliminary trajectory be used as an optional seed and reference while
+mission intent is expressed independently through models, targets, phases,
+constraints, and objectives?
+\end{quote}
+
+\section{Background and Scope}
+DSTE and ASSET occupy complementary positions in a trajectory-design
+workflow. DSTE generates or evaluates preliminary multi-body trajectory
+arcs using a mission-specific dynamical context. ASSET is a direct
+transcription and nonlinear-programming framework for imposing explicit
+boundary conditions, path constraints, phase links, and objectives. A
+trajectory handoff is therefore not equivalent to transferring a complete
+optimal-control problem: a sampled state history provides an initial guess,
+but it does not necessarily encode the design intent that produced it.
+
+This distinction is important for interpretation. A case whose ASSET target
+is the DSTE terminal state is a transcription and interface test. It should
+remain close to the seed when control effort and seed tracking are minimized.
+A case with a mission-defined target, waypoint, or event is an optimization
+experiment. The two cases answer different technical questions and should
+not be compared as if they were the same design problem.
+
+The scope of this work is the interface and mission-adapter layer. ASSET's
+optimizer, sparse nonlinear-programming implementation, and transcription
+methods are treated as established capabilities. The investigation evaluates
+how DSTE data and separately supplied mission intent are mapped into those
+capabilities.
+
+\section{Architecture}
+The implementation separates four concerns:
+\begin{enumerate}
+\item seed ingestion (DSTE, CSV, or JSON);
+\item model construction (Earth--Moon CR3BP or controlled two-body);
+\item mission specification and ASSET phase construction; and
+\item solving, reporting, visualization, and DSTE export.
+\end{enumerate}
+
+The reusable adapter translates a mission JSON document into ASSET phases.
+For multiphase cases it splits the seed, applies phase boundary values,
+links adjacent phases with \texttt{addForwardLinkEqualCon}, and applies
+phase-specific bounds and objectives. ASSET is treated as an external
+validated runtime dependency rather than bundled source.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=0.42cm and 0.75cm,
+  box/.style={draw=UAcrimson, rounded corners=2pt, align=center,
+    minimum width=3.0cm, minimum height=.72cm, fill=UAcrimson!7,
+    font=\small},
+  contract/.style={draw=UAgold, dashed, rounded corners=3pt, inner sep=7pt},
+  solve/.style={draw=UAnavy, rounded corners=2pt, align=center,
+    minimum width=3.0cm, minimum height=.72cm, fill=UAnavy!7,
+    font=\small},
+  arrow/.style={-{Latex[length=2.5mm]}, thick, draw=UAcrimson}
+]
+\node[box] (dste) {DSTE trajectory\\and metadata};
+\node[box, right=of dste] (seed) {Canonical seed\\state, time, units};
+\node[box, below=of seed] (mission) {Mission contract\\targets, events, bounds};
+\node[solve, right=of seed] (adapter) {Mission adapter\\ASSET phase builder};
+\node[solve, right=of adapter] (asset) {ASSET transcription\\and optimizer};
+\node[solve, below=of asset] (output) {Solution, diagnostics,\\plots, DSTE export};
+\draw[arrow] (dste)--(seed);
+\draw[arrow] (seed)--(adapter);
+\draw[arrow] (mission)--(adapter);
+\draw[arrow] (adapter)--(asset);
+\draw[arrow] (asset)--(output);
+\node[contract, fit=(dste)(seed), label={[font=\scriptsize\bfseries]above:seed interface}] {};
+\node[contract, fit=(mission), label={[font=\scriptsize\bfseries]left:mission intent}] {};
+\end{tikzpicture}
+\caption{Proposed separation between DSTE seed data, mission intent, and
+ASSET optimization. The seed and mission contract are coupled at the adapter
+boundary but remain independently versionable.}
+\label{fig:architecture}
+\end{figure}
+
+The architecture in Figure~\ref{fig:architecture} is deliberately asymmetric.
+DSTE owns the preliminary trajectory and its physical metadata. The mission
+contract owns requirements that may change during trade studies. The adapter
+owns translation and validation; ASSET owns transcription and optimization.
+
+\section{Mathematical Formulation}
+The demonstrated powered models use state
+\[
+\mathbf{x}=[x,y,z,v_x,v_y,v_z]^T,\qquad
+\mathbf{u}=[u_x,u_y,u_z]^T.
+\]
+For CR3BP, the rotating-frame equations include Coriolis, centrifugal, and
+primary/secondary gravitational terms. For the two-body adapter, the
+nondimensional acceleration is
+\[
+\dot{\mathbf r}=\mathbf v,\qquad
+\dot{\mathbf v}=-\frac{\mathbf r}{\|\mathbf r\|^3}+\mathbf u.
+\]
+
+The baseline objective is quadratic control effort plus optional reference
+tracking:
+\[
+J=w_u\int\|\mathbf u\|^2dt+
+w_s\int\|\mathbf x-\mathbf x_{\rm seed}\|^2dt.
+\]
+The adapter also exposes time-of-flight and smoothed control-norm terms.
+The latter is intended as a fuel proxy:
+\[
+J_{\rm fuel}=w_f\int
+\sqrt{\|\mathbf u\|^2+\epsilon}\,dt,
+\]
+where $\epsilon$ regularizes the zero-control point for gradient-based
+optimization.
+
+\subsection{Nondimensionalization and model parameters}
+The DSTE example uses dimensional gravitational parameters in
+$\mathrm{km^3/s^2}$ and a characteristic length in km. The bridge converts
+these to SI values for ASSET model construction and uses the characteristic
+time
+\[
+ t^\star=\sqrt{\frac{L^{\star 3}}{GM_1+GM_2}}
+\]
+for the CR3BP case. State positions and velocities remain in the
+nondimensional convention used by the trajectory seed. For the two-body
+adapter, the mission specification supplies $\mu$ and $L^\star$ directly,
+which permits a native CSV or JSON seed without requiring DSTE metadata.
+
+\subsection{Phase transcription}
+Each phase is represented in ASSET by an ODE phase with state, time, and
+control variables. The phase is initialized from a seed interpolated onto
+the requested mesh and can use LGL3, LGL5, or LGL7 transcription. Controls
+can be represented with first-order splines, highest-order splines, or
+piecewise-constant blocks. For a multiphase mission, adjacent phase state
+and time variables are connected with forward-link equality constraints.
+This separates local mesh choices from global continuity requirements.
+
+The adapter applies constraints in three groups:
+\begin{enumerate}
+\item front and back boundary values for phase states and time;
+\item path boxes on selected state or control indices; and
+\item phase-link constraints between neighboring phases.
+\end{enumerate}
+This grouping is intentionally generic: a mission author can change a
+target or path box without editing the model equations.
+
+\subsection{Objective interpretation}
+Seed tracking is a useful continuation or trust-region term, not a
+replacement for mission requirements. Its weight should normally decrease
+as the mission target is moved away from the preliminary trajectory. The
+smoothed control norm is exposed as a fuel proxy, but the current model does
+not include mass depletion or an engine-specific propellant law. Consequently,
+fuel-optimal results are not yet vehicle-level fuel predictions.
+
+\subsection{Implementation snippets}
+The bridge constructs a controlled CR3BP ODE using ASSET's symbolic vector
+functions. The three controls are added directly to the rotating-frame
+accelerations; they are not post-processed corrections to an already
+integrated trajectory:
+\begin{lstlisting}[language=Python]
+class PoweredCR3BP(oc.ODEBase):
+    def __init__(self, mass_ratio):
+        xu = oc.ODEArguments(6, 3)
+        x, y, z, vx, vy, vz = xu.XVec().tolist()
+        ux, uy, uz = xu.UVec().tolist()
+        r1 = vf.stack(x + mass_ratio, y, z).norm()
+        r2 = vf.stack(x - 1.0 + mass_ratio, y, z).norm()
+        r13, r23 = r1*r1*r1, r2*r2*r2
+        ax = (2*vy + x - (1-mass_ratio)*(x+mass_ratio)/r13
+              - mass_ratio*(x-1+mass_ratio)/r23 + ux)
+        ay = (-2*vx + y - (1-mass_ratio)*y/r13
+              - mass_ratio*y/r23 + uy)
+        az = (-(1-mass_ratio)*z/r13
+              - mass_ratio*z/r23 + uz)
+        super().__init__(vf.stack(vx, vy, vz, ax, ay, az), 6, 3)
+\end{lstlisting}
+
+The DSTE rows are converted to ASSET's state--time ordering and used as the
+initial trajectory guess. ASSET then interpolates that guess onto the
+requested collocation mesh:
+\begin{lstlisting}[language=Python]
+guess = [[*row[1:], row[0], 0.0, 0.0, 0.0]
+         for row in dste_rows]
+phase = ode.phase("LGL7")
+phase.setTraj(guess, segments)
+phase.setControlMode("HighestOrderSpline")
+phase.addBoundaryValue("Front", list(range(6)), guess[0][:6])
+phase.addBoundaryValue("Back", list(range(6)), target_state)
+\end{lstlisting}
+
+For a powered terminal solve, the adapter adds path bounds and integral
+objectives before calling ASSET's nonlinear optimizer. The output trajectory
+is returned from the phase and written as a CSV containing states and
+controls:
+\begin{lstlisting}[language=Python]
+umax_nd = max_accel_m_s2 * tstar**2 / model_lstar
+configure_controlled_phase(phase, position_bound, umax_nd)
+u = vf.Arguments(3)
+phase.addIntegralObjective(
+    control_weight * (u[0]**2 + u[1]**2 + u[2]**2), [7, 8, 9])
+if seed_tracking_weight > 0:
+    add_reference_tracking_objective(
+        phase, guess, vf.Arguments, seed_tracking_weight)
+flag = phase.optimize()
+solution = phase.returnTraj()
+write_csv(output, [[point[6], *point[:6], *point[7:10]]
+                   for point in solution])
+\end{lstlisting}
+
+This sequence explains the distinction between the DSTE reference and an
+ASSET result: DSTE supplies the initial state history and endpoint, while
+ASSET creates a new controlled trajectory subject to the selected boundary
+conditions, path bounds, mesh, and objective weights.
+
+\section{Mission Specification}
+The mission schema supports:
+\begin{itemize}
+\item model type and scaling parameters;
+\item one or more named phases;
+\item explicit phase boundary states and seed fractions;
+\item state and control path boxes;
+\item DSTE-terminal, user-state, and circular-orbit targets;
+\item control-effort, seed-tracking, time, and fuel objective terms; and
+\item LGL transcription, control interpolation, and adaptive mesh settings.
+\end{itemize}
+
+Representative specifications are
+\texttt{examples/mission\_cr3bp\_transfer\_optimization.json},
+\texttt{examples/mission\_two\_body\_rendezvous.json}, and
+\texttt{examples/mission\_two\_body\_fuel\_optimal.json}.
+
+At the file boundary, a native seed is a sequence of rows
+\[
+[t,x,y,z,v_x,v_y,v_z],
+\]
+while a mission document supplies the model and its scales, phase definitions,
+and target. This permits the same solver path to accept a DSTE seed for a
+CR3BP study or a model-native CSV/JSON seed for a two-body study.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+Layer & Example fields & Owner\\
+\midrule
+Seed & state history, time history & DSTE or seed generator\\
+Model & regime, $GM$, $\mu$, $L^\star$ & mission author/adapter\\
+Phase & mesh, transcription, boundaries & mission author\\
+Constraints & state/control boxes, events & mission author\\
+Objective & effort, time, fuel proxy & mission author\\
+\bottomrule
+\end{tabular}
+\caption{Separation of seed data from mission intent.}
+\end{table}
+
+\section{Results}
+\subsection{DSTE-terminal transcription}
+When the target is the DSTE terminal state, the optimizer is asked to
+preserve the endpoint and minimize control effort. A solution close to the
+DSTE seed is therefore the expected result. This case is useful for checking
+state ordering, units, phase linkage, boundary constraints, and mesh
+transcription; it is not evidence of a new mission design.
+
+To examine the sensitivity of this result to reference tracking and path
+limits, a 30-case sweep was run from the fine-step integrated DSTE trajectory.
+The sweep used 250 LGL segments and varied the seed-deviation weight and the
+absolute position bound independently:
+\[
+w_s\in\{0,0.001,0.01,0.1,1,10\},\qquad
+b_r\in\{1,1.1,1.25,1.5,2\}\ {\rm nd}.
+\]
+All 30 cases converged to the DSTE terminal state. The terminal residual was
+zero in the recorded solution histories, while the maximum state deviation
+from the DSTE seed ranged from $0.00125$ to $1.175$ nd. The maximum absolute
+position reached $1.036$ nd, below every configured bound except where the
+bound itself was active. The maximum control component across the sweep
+ranged from $7.0\times10^{-7}$ to $3.00\times10^{-3}$ m/s$^2$. Thus,
+terminal feasibility alone does not select a unique trajectory: objective
+weighting and path limits materially change the intermediate arc.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{ll}
+\toprule
+Sweep cases & 30 (all converged)\\
+LGL segments & 250\\
+Seed-deviation weights & $0,\ 0.001,\ 0.01,\ 0.1,\ 1,\ 10$\\
+Absolute position bounds & $1,\ 1.1,\ 1.25,\ 1.5,\ 2$ nd\\
+Terminal residual range & $0$--$0$ nd\\
+Maximum seed deviation range & $0.00125$--$1.175$ nd\\
+\bottomrule
+\end{tabular}
+\caption{DSTE-terminal seed-tracking and position-bound sweep.}
+\label{tab:dste-terminal-sweep}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\IfFileExists{../runs/dste\_terminal/sweep\_seed\_bound\_expanded/converged\_terminal\_sweep.png}
+{\includegraphics[width=.96\linewidth]{../runs/dste\_terminal/sweep\_seed\_bound\_expanded/converged\_terminal\_sweep.png}}
+{\textit{Terminal sweep figure not available.}}
+\caption{All 30 converged ASSET terminal-state solutions (red) overlaid
+against the supplied integrated DSTE reference (blue dashed).}
+\label{fig:dste-terminal-sweep}
+\end{figure}
+
+The overlaid solutions in Figure~\ref{fig:dste-terminal-sweep} show why a
+zero terminal residual should not be interpreted as seed preservation. Some
+solutions remain nearly coincident with DSTE, whereas others take larger
+intermediate excursions before returning to the identical endpoint. The
+reported sweep files preserve the individual machine-readable histories and
+the parameter values for reproducing this trade space.
+
+\subsection{User-defined CR3BP transfer}
+The mission
+\texttt{mission\_cr3bp\_transfer\_optimization.json} uses a terminal state
+different from the DSTE endpoint. The converged LGL7 result has:
+\begin{table}[h]
+\centering
+\begin{tabular}{ll}
+\toprule
+Target & user-defined terminal state\\
+Solver & \texttt{ConvergenceFlags.CONVERGED}\\
+Terminal residual & $4.4\times10^{-25}$ nd\\
+Maximum seed deviation & $0.136$ nd\\
+Maximum control & $2.57\times10^{-3}$ m/s$^2$\\
+\bottomrule
+\end{tabular}
+\caption{CR3BP mission optimization result.}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.72\linewidth]{../plots\_cr3bp\_optimized\_final/trajectory\_comparison.png}
+\caption{DSTE seed and optimized CR3BP trajectory.}
+\end{figure}
+
+\subsection{Two-body rendezvous}
+The two-body rendezvous uses a different model and a user-defined terminal
+state. It converged with a terminal residual of approximately
+$3.6\times10^{-25}$ nd and a maximum deviation from the CR3BP DSTE seed of
+$5.48$ nd. The large deviation is expected because the mission model and
+terminal condition differ from the original DSTE case.
+
+\section{Failure Analysis}
+The first two-body fuel-optimal run reported
+\texttt{ConvergenceFlags.DIVERGING}, zero applied control, and a terminal
+residual of $0.02048$ nd. This is a useful negative result. It indicates
+that changing the objective alone is insufficient when the initial seed,
+fixed duration, target, and control bounds are not mutually favorable.
+The appropriate remedy is continuation: first solve a nearby quadratic
+effort problem, then gradually introduce the smoothed fuel objective,
+possibly free final time, and use a native seed for the selected model.
+
+\section{Limitations and Next Steps}
+The current implementation is a generic mission adapter, not a complete
+vehicle-design environment. Mass depletion, thrust direction constraints,
+propellant models, ephemeris dynamics, event surfaces, and richer native
+seed generators remain future work. The two-body adapter is a formulation
+demonstration; its initial mission examples should be paired with
+two-body-native seeds before physical conclusions are drawn.
+
+\section{TODO List and Team Ownership}
+The remaining work is divided between the DSTE team, the ASSET team, and
+shared integration activities. DSTE owns trajectory generation and export
+provenance; ASSET owns model-consistent optimization, numerical robustness,
+and vehicle-level extensions. The integration repository provides the shared
+schema, tests, plots, and acceptance cases.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{p{0.10\linewidth}p{0.18\linewidth}p{0.60\linewidth}}
+\toprule
+TODO & Owner & Deliverable\\
+\midrule
+T1 & DSTE team & Versioned trajectory metadata sidecar containing frame,
+units, scales, regime, tolerances, observed statistics, and a file hash.\\
+T2 & ASSET team & Model-consistent native two-body seed generation with
+energy, angular-momentum, and seed-residual diagnostics.\\
+T3 & ASSET team & Mass-state thrust dynamics and a continuation path from
+quadratic control effort to final-mass maximization.\\
+T4 & ASSET team & Mesh, tolerance, and perturbed-seed robustness studies for
+the representative CR3BP and terminal-state sweeps.\\
+T5 & DSTE team & Representative trajectory families, endpoint variants, and
+requirement-relevant scenarios for the shared test set.\\
+T6 & Both teams & Event and requirement semantics, uncertainty handoff
+fields, golden cases, and a versioned acceptance package.\\
+\bottomrule
+\end{tabular}
+\caption{TODO list assigning trajectory-generation work to the DSTE team,
+optimization work to the ASSET team, and interface decisions to both teams.}
+\label{tab:team-todo}
+\end{table}
+
+\section{Statement-of-Work Traceability}
+The investigation directly addresses the SOW technical objectives. The
+parser, canonical state representation, mission schema, and DSTE exporter
+establish the DSTE/ASSET interface data structures. The command-line
+workflow and reusable mission adapter provide the preliminary interface and
+API. Automated tests, mission-defined constraints, convergence flags, and
+non-DSTE-terminal optimization cases provide partial interface
+verification. This paper, the six-slide briefing, JSON mission examples,
+plots, and machine-readable reports provide the requested end-to-end
+documentation.
+
+Relative to the quarterly milestones, the effort has completed the data-flow
+and preliminary-interface work and has advanced interface V\&V. The remaining
+milestone work is representative mission validation, including a formally
+constrained Earth-to-LLO case, a low-energy lunar transfer case, and formal
+trade-space measurements. The consolidated CLI moves toward the SOW goal of
+one import/export analysis step, but the KPP reduction has not yet been
+measured experimentally. The demonstrated end-to-end path and repeatable
+optimization examples support progress from TRL 4 toward TRL 6; formal TRL 6
+evidence still requires representative-environment testing and requirements
+traceability.
+
+\section{Reproducibility}
+The regression suite contains seven tests covering DSTE parsing, export
+round trips, seed splitting, explicit phase fractions, and mission schema
+validation. A representative optimization command is:
+\begin{verbatim}
+python dste_asset_cli.py refine L1transfer_traj.dste.txt ^
+  --mission examples/mission_cr3bp_transfer_optimization.json ^
+  --output cr3bp_transfer_optimized.csv
+\end{verbatim}
+Plots are generated with:
+\begin{verbatim}
+python dste_asset_cli.py plot L1transfer_traj.dste.txt ^
+  cr3bp_transfer_optimized.csv --output-dir plots_cr3bp_optimized_final
+\end{verbatim}
+
+\end{document}

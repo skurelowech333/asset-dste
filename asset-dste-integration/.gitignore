@@ -1,0 +1,59 @@
+2026 DSTE Download/dste.zip
+2026 DSTE Download/dste/*.jar
+
+# Python caches and local tooling
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Java/build products
+*.class
+*.jar
+
+# Solver and LaTeX build products
+*.log
+*.aux
+*.nav
+*.out
+*.snm
+*.toc
+*.vrb
+*.solver.log
+
+# Generated mission reports and run directories
+*.report.json
+runs/*/
+results/historical/*
+!results/historical/README.md
+
+# Generated root-level solution files; source seeds are re-included below
+asset_*.csv
+asset_*.txt
+cr3bp_*.csv
+generic_*.csv
+multiphase_*.csv
+two_body_*.csv
+waypoint_*.csv
+end_to_end_*.csv
+!two_body_circular_seed.csv
+!L1transfer_traj.csv
+
+# Generated plot directories; keep the two documented representative sets
+plots_*/
+!plots_dste_terminal/
+!plots_dste_terminal/**
+!plots_cr3bp_optimized_final/
+!plots_cr3bp_optimized_final/**
+
+# Generated investigation proof-of-concept artifacts
+e2e_proof_of_concept/*
+!e2e_proof_of_concept/.gitkeep
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+nul

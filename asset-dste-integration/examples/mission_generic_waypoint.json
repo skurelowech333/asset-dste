@@ -1,0 +1,63 @@
+{
+  "schema": "dste-asset-mission-v1",
+  "model": {
+    "type": "earth_moon_cr3bp",
+    "state": ["x", "y", "z", "vx", "vy", "vz"],
+    "controls": ["ux", "uy", "uz"]
+  },
+  "phases": [
+    {
+      "name": "departure_to_waypoint",
+      "segments": 40,
+      "end_fraction": 0.5,
+      "final_state": [
+        0.9360,
+        0.0080,
+        0.0000,
+        -0.0500,
+        0.0100,
+        0.0000
+      ]
+    },
+    {
+      "name": "waypoint_to_terminal",
+      "segments": 40,
+      "end_fraction": 1.0
+    }
+  ],
+  "target": {
+    "type": "dste-terminal"
+  },
+  "constraints": {
+    "control_bounds": {
+      "component_max_m_s2": 0.01
+    },
+    "position_bound_nd": 2.0,
+    "path": [
+      {
+        "type": "state_box",
+        "indices": [2],
+        "lower": [-0.25],
+        "upper": [0.25]
+      },
+      {
+        "type": "control_box",
+        "indices": [0, 1, 2],
+        "lower": [-0.01, -0.01, -0.01],
+        "upper": [0.01, 0.01, 0.01]
+      }
+    ]
+  },
+  "objective": {
+    "terms": [
+      {
+        "type": "control_effort",
+        "weight": 1.0
+      },
+      {
+        "type": "seed_deviation",
+        "weight": 0.1
+      }
+    ]
+  }
+}
