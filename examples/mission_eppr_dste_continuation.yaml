@@ -1,0 +1,53 @@
+schema: dste-asset-mission-v1
+
+seed:
+  path: dste_lunar_transfer.dste.txt
+  format: dste
+
+model:
+  type: eppr
+  seed_frame: cr3bp
+  options:
+    P1_name: EARTH
+    P1_mu_km3_s2: 398600.435436
+    P2_name: MOON
+    P2_mu_km3_s2: 4902.800066
+    lstar_km: 384400.0
+    epoch_jd0: 2451545.0
+    epoch_jdf: 2451578.6
+    ephemeris_samples: 400
+    spice_frame: J2000
+    spice_kernels:
+      - ../data/spice/naif0012.tls
+      - ../data/spice/pck00011.tpc
+      - ../data/spice/de440s.bsp
+    active_alt_bodies:
+      - SUN
+    enable_j2: false
+
+continuation:
+  dynamics:
+    parameter: perturbation_scale
+    values: [0.0, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0]
+    on_failure: stop
+
+phases:
+  - name: eppr_transfer
+    segments: 100
+    transcription: LGL7
+    control_mode: HighestOrderSpline
+
+target:
+  type: dste-terminal
+
+constraints:
+  control_bounds:
+    component_max_m_s2: 0.01
+  position_bound_nd: 2.0
+
+objective:
+  terms:
+    - type: control_effort
+      weight: 1.0
+    - type: seed_deviation
+      weight: 0.02
