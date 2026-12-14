@@ -245,7 +245,7 @@ python .\run_mission.py
 ```
 
 For Spyder, open `run_mission.py`, edit `MISSION_FILE` and
-`OUTPUT_DIRECTORY` inside the `if __name__ == "__main__":` block, and press
+`OUTPUT_DIRECTORY`, and `DRY_RUN` in the settings block, and press
 Run. The resulting Python dictionary is available as `report`. The complete
 pipeline is documented in [`docs/USAGE_EXAMPLES.md`](docs/USAGE_EXAMPLES.md).
 

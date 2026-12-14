@@ -45,7 +45,7 @@ t_nd,x_nd,y_nd,z_nd,vx_nd,vy_nd,vz_nd
 No separate `inspect --csv` command is required for the normal workflow.
 
 The same file can be opened in Spyder. Edit the paths in the
-`if __name__ == "__main__":` block and press Run.
+settings block at the top and press Run.
 
 The pipeline also reports automatic seed diagnostics, including state
 envelopes and a suggested position bound. Review those suggestions before
