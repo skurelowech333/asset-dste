@@ -31,7 +31,7 @@ Create a starter mission directly from DSTE:
 
 ```powershell
 python .\dste_asset_cli.py init-from-dste `
-  .\L1transfer_traj.dste.txt `
+  .\examples/dste_lunar_transfer.dste.txt `
   --output .\mission_from_dste.yaml
 ```
 

@@ -4,7 +4,7 @@ The preferred future DSTE output is a trajectory plus a machine-readable
 sidecar:
 
 ```text
-L1transfer_traj.dste.txt
+examples/dste_lunar_transfer.dste.txt
 L1transfer_traj.dste.metadata.json
 ```
 
@@ -21,7 +21,7 @@ patch-points configuration file, then writes the derived metadata:
 ```powershell
 javac .\tools\DsteMetadataExtractor.java
 java -cp .\tools DsteMetadataExtractor `
-  .\L1transfer_traj.dste.txt `
+  .\examples/dste_lunar_transfer.dste.txt `
   ".\2026 DSTE Download\dste\missionplans\patchpointsconfigfile.json" `
   .\dste_metadata.json
 ```
@@ -46,7 +46,7 @@ The current ASSET bridge can consume a metadata file containing:
 
 ```json
 {
-  "source": "L1transfer_traj.dste.txt",
+  "source": "examples/dste_lunar_transfer.dste.txt",
   "format": "DSTE Integrated Trajectory File",
   "regime": "P2;type=CR3BP",
   "metadata_source": "trajectory_header",

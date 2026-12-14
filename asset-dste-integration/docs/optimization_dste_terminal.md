@@ -5,8 +5,8 @@ transcription. This case is expected to remain close to the DSTE seed.
 
 ```powershell
 python .\dste_asset_cli.py refine `
-  .\L1transfer_traj.dste.txt `
-  --mission .\examples\mission_lunar_terminal.json `
+  .\examples/dste_lunar_transfer.dste.txt `
+  --mission .\examples\mission_cr3bp_continuation.yaml `
   --output .\runs\dste_terminal\solution.csv
 ```
 
@@ -18,7 +18,7 @@ python .\dste_asset_cli.py refine `
 
 This is the baseline DSTE-to-ASSET handoff. The input is the Earth--Moon
 CR3BP integrated trajectory exported by DSTE in
-`L1transfer_traj.dste.txt`. It contains time plus six nondimensional state
+`examples/dste_lunar_transfer.dste.txt`. It contains time plus six nondimensional state
 components (`x,y,z,vx,vy,vz`) and DSTE metadata for `GM1`, `GM2`, `lstar`,
 and the CR3BP regime. The mission target is the DSTE terminal state.
 

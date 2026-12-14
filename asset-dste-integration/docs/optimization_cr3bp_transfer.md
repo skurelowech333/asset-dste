@@ -5,7 +5,7 @@ endpoint.
 
 ```powershell
 python .\dste_asset_cli.py refine `
-  .\L1transfer_traj.dste.txt `
+  .\examples/dste_lunar_transfer.dste.txt `
   --mission .\examples\mission_cr3bp_transfer_optimization.json `
   --output .\runs\cr3bp_transfer\solution.csv
 ```
@@ -20,7 +20,7 @@ Expected result: converged LGL7 solve with terminal residual near
 ## Background and Input Data
 
 The input seed is the DSTE Earth--Moon CR3BP trajectory
-`L1transfer_traj.dste.txt`, including its time history, six-state history,
+`examples/dste_lunar_transfer.dste.txt`, including its time history, six-state history,
 and gravitational scaling metadata. The mission file replaces the DSTE
 terminal condition with a user-defined six-state target. The optimizer
 therefore uses DSTE geometry only as an initial guess and reference, not as
