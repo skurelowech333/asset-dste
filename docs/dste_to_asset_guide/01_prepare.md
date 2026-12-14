@@ -20,7 +20,7 @@ python .\dste_asset_cli.py --help
 python .\run_mission.py --help
 ```
 
-Place the DSTE integrated trajectory in the repository root, for example:
+Place the DSTE integrated trajectory somewhere stable, for example:
 
 ```text
 examples/dste_lunar_transfer.dste.txt
@@ -41,5 +41,11 @@ Each trajectory row must contain:
 t x y z vx vy vz
 ```
 
-For native CSV/JSON missions, DSTE is optional. The seed must instead provide
-the canonical seven-column state history.
+For CSV missions, the seed must provide canonical columns:
+
+```text
+t_nd,x_nd,y_nd,z_nd,vx_nd,vy_nd,vz_nd
+```
+
+JSON seeds are supported by the mission reader. See
+[Current schema requirements](../CURRENT_SCHEMA_REQUIREMENTS.md).

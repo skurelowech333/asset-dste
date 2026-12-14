@@ -3,7 +3,7 @@
 This guide follows one trajectory from a DSTE export to an ASSET solution,
 plots, reports, and an optional DSTE-compatible export.
 
-Read the chunks in order:
+Follow the chunks in order:
 
 1. [Prepare the workspace](01_prepare.md)
 2. [Create and validate the mission](02_inspect_dste.md)
@@ -12,7 +12,7 @@ Read the chunks in order:
 5. [Read plots and outputs](05_outputs.md)
 6. [Interpret and troubleshoot](06_interpretation.md)
 
-The shortest path is:
+## Fastest verified path
 
 ```powershell
 python .\dste_asset_cli.py init-from-dste `
@@ -22,7 +22,24 @@ python .\dste_asset_cli.py init-from-dste `
 python .\run_mission.py --mission .\mission_from_dste.yaml
 ```
 
-The mission file is the user-owned definition of the ASSET problem. The
-DSTE file supplies the trajectory seed and DSTE metadata. Seed inspection is
-performed automatically during mission generation and the pipeline dry run;
-the standalone `inspect` command remains available for diagnostics.
+Run from the repository root. `--dry-run` is useful before the first solve:
+
+```bash
+python dste_asset_cli.py validate-mission \
+  examples/mission_cr3bp_continuation.yaml
+
+python run_mission.py \
+  --mission examples/mission_cr3bp_continuation.yaml \
+  --output runs/mission_001 \
+  --dry-run
+```
+
+The DSTE file supplies the seed and CR3BP constants. The mission file defines
+the ASSET model, target, bounds, objective, and output problem. The pipeline
+does not infer mission intent from DSTE.
+
+## What is and is not validated
+
+The bridge validates file structure and supported mission fields. ASSET
+checks the numerical optimization and terminal residual. It does not certify
+vehicle feasibility, collision avoidance, propellant use, or flight readiness.

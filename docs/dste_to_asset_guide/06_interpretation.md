@@ -59,3 +59,15 @@ dominates the objective.
 
 Review `solution.report.json`, the active bounds, phase definitions, and
 control units before changing solver settings.
+
+## Interpretation checklist
+
+1. Confirm the solver converged.
+2. Confirm the classification is `CONVERGED_VALID`.
+3. Confirm the terminal residual is within the mission tolerance.
+4. Confirm state and control units match the model.
+5. Check position and control bounds.
+6. Compare the seed and solution plots.
+7. Review continuation-stage deviation.
+8. Treat fuel, collision, and vehicle constraints as unverified unless
+   explicitly modeled and checked.

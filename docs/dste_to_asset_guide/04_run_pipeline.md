@@ -50,3 +50,11 @@ settings block at the top and press Run.
 The pipeline also reports automatic seed diagnostics, including state
 envelopes and a suggested position bound. Review those suggestions before
 changing mission constraints.
+
+To execute with the mission-aware CLI instead:
+
+```bash
+python dste_asset_cli.py solve \
+  mission_from_dste.yaml \
+  --output runs/mission_001
+```

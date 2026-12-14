@@ -9,6 +9,26 @@ examples/dste_lunar_transfer.dste.txt
 The seed is the original lunar DSTE trajectory used by the CR3BP, EPPR, and
 trade-study demonstrations.
 
+## Run from the repository root
+
+CR3BP:
+
+```bash
+python run_mission.py \
+  --mission examples/mission_cr3bp_continuation.yaml \
+  --output runs/cr3bp_example
+```
+
+EPPR:
+
+```bash
+python run_mission.py \
+  --mission examples/mission_eppr_dste_continuation.yaml \
+  --output runs/eppr_example
+```
+
+The EPPR example requires `de440s.bsp`, `spiceypy`, and ASSET Astro support.
+
 ## CR3BP continuation
 
 ```bash

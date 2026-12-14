@@ -34,3 +34,20 @@ canonical input-state copy, not an optimized result.
 
 The exported DSTE file contains the state history and uses the original DSTE
 file as its metadata template. Controls remain in the companion ASSET CSV.
+
+## Report fields to check
+
+Before plotting or exporting, open `solution.report.json` and check:
+
+| Field | Meaning |
+|---|---|
+| `solver_converged` | ASSET convergence flag |
+| `solver_flags` | ASSET or driver return flags |
+| `result_classification` | Combined solver and feasibility classification |
+| `terminal_target_residual_nd` | Residual against the resolved target |
+| `max_control_m_s2` | Maximum reported control acceleration |
+| `position_bound_auto_relaxed` | Whether a retry expanded the position bound |
+| `continuation` | Continuation stages and their reports |
+
+`solution_dense.csv` is interpolation for display and analysis. It is not an
+additional ASSET collocation solution.

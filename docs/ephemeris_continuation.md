@@ -1,10 +1,10 @@
-# Ephemeris-Force Continuation
+# EPPR and N-body Continuation
 
 ## Purpose
 
 Use a converged low-fidelity DSTE/ASSET solution as the initial guess for an
 EPPR or N-body ASSET model without switching on every perturbation at once.
-The proposed mechanism is a dynamics homotopy, also called force-model
+The implemented mechanism is a dynamics homotopy, also called force-model
 continuation or perturbation continuation.
 
 For a continuation parameter `alpha`, the intended sequence is:
@@ -52,12 +52,11 @@ def build_dynamics(model_config, perturbation_scale):
     raise ValueError("unsupported dynamics model")
 ```
 
-The current bridge does not yet implement EPPR or N-body model construction.
-In particular, an EPPR/N-body case requires an epoch, ephemeris source,
-SPICE frame, central and alternate bodies, physical parameters, and a
-conversion from the DSTE rotating-frame seed into the ephemeris model's
-frame. Those inputs must be explicit before a higher-fidelity solve is
-attempted.
+The bridge implements registered EPPR and N-body model adapters. An
+EPPR/N-body case still requires an epoch, ephemeris source, SPICE frame,
+central and alternate bodies, physical parameters, and a conversion from
+the DSTE rotating-frame seed into the ephemeris model frame. Those inputs
+must be explicit.
 
 The ASSET force model should expose the perturbing acceleration separately,
 or accept a scale factor at the model level. Scaling a complete EPPR right
@@ -73,7 +72,7 @@ acceleration = base_acceleration + (
 This should be implemented in the ASSET-side model adapter rather than by
 post-processing the DSTE trajectory.
 
-## Proposed mission configuration
+## Mission configuration
 
 Once the EPPR/N-body adapter exists, the mission schema can express the
 continuation schedule without changing solver code:

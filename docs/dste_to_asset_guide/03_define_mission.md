@@ -52,3 +52,8 @@ the model selection, phase layout, target, constraints, and objective.
 The generated file is intentionally conservative. It starts with a
 `dste-terminal` target. Change the target and objective when defining a new
 mission; do not modify the DSTE seed history to encode mission intent.
+
+Supported target types in the current validator are `none`,
+`dste-terminal`, `lunar-circular-orbit`, `user-state`, and `circular-orbit`.
+The complete field contract is in
+[Current schema requirements](../CURRENT_SCHEMA_REQUIREMENTS.md).

@@ -2,6 +2,7 @@
 2026 DSTE Download/dste/*.jar
 
 # Python caches and local tooling
+.venv/
 __pycache__/
 *.pyc
 *.pyo
