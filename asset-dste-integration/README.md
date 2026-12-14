@@ -16,7 +16,7 @@ python .\dste_asset_cli.py init-from-dste `
   --output .\mission_from_dste.yaml
 
 # Edit mission_from_dste.yaml, then:
-python .\run_mission.py `
+python .\tools\run_mission.py `
   --mission .\mission_from_dste.yaml `
   --output .\runs\mission_001
 ```
@@ -52,7 +52,7 @@ Then verify the environment:
 
 ```powershell
 python -m unittest discover -s tests -q
-python .\run_mission.py --dry-run
+python .\tools\run_mission.py --dry-run
 ```
 
 The ASSET source remains external; it is installed into the environment and
@@ -99,7 +99,7 @@ which bound produced the returned solution.
 
 ## DSTE metadata provenance
 
-The normal `run_mission.py` pipeline automatically converts the DSTE seed to
+The normal `tools/run_mission.py` pipeline automatically converts the DSTE seed to
 `seed.csv` and discovers an adjacent metadata sidecar when one exists. DSTE
 does not currently export that sidecar natively. For the present
 investigation, `tools/DsteMetadataExtractor.java` is our custom parser. It reads
@@ -235,16 +235,16 @@ Set `seed.path` in the generated JSON to a DSTE, CSV, or JSON seed. The solve co
 
 ## Single-file workflow
 
-For most users, the only file they need to open is `run_mission.py`. It
+For most users, the only file they need to open is `tools/run_mission.py`. It
 automatically converts the configured DSTE seed to canonical CSV, runs ASSET,
 generates comparison plots, writes a dense visualization CSV, and exports the
 optimized trajectory back to DSTE format:
 
 ```powershell
-python .\run_mission.py
+python .\tools\run_mission.py
 ```
 
-For Spyder, open `run_mission.py`, edit `MISSION_FILE` and
+For Spyder, open `tools/run_mission.py`, edit `MISSION_FILE` and
 `OUTPUT_DIRECTORY` inside the `if __name__ == "__main__":` block, and press
 Run. The resulting Python dictionary is available as `report`. The complete
 pipeline is documented in [`docs/USAGE_EXAMPLES.md`](docs/USAGE_EXAMPLES.md).
@@ -252,13 +252,13 @@ pipeline is documented in [`docs/USAGE_EXAMPLES.md`](docs/USAGE_EXAMPLES.md).
 Command-line users can override the same settings without editing the file:
 
 ```powershell
-python .\run_mission.py --mission .\examples\mission_cr3bp_continuation.yaml --output .\runs\cr3bp
+python .\tools\run_mission.py --mission .\examples\mission_cr3bp_continuation.yaml --output .\runs\cr3bp
 ```
 
 Use `--dry-run` to check the mission before solving:
 
 ```powershell
-python .\run_mission.py --dry-run
+python .\tools\run_mission.py --dry-run
 ```
 
 For complete DSTE-to-ASSET examples, including inspection, mission
@@ -277,7 +277,7 @@ end-to-end workflow is broken into digestible chunks in
 [`docs/dste_to_asset_guide/README.md`](docs/dste_to_asset_guide/README.md).
 
 Users who prefer not to use a terminal can double-click
-`launch_mission_gui.bat`. See [`docs/GUI_GUIDE.md`](docs/GUI_GUIDE.md).
+`tools/launch_mission_gui.bat`. See [`docs/GUI_GUIDE.md`](docs/GUI_GUIDE.md).
 
 For the proposed DSTE trajectory-plus-metadata sidecar, see
 [`docs/DSTE_EXPORT_REQUIREMENTS.md`](docs/DSTE_EXPORT_REQUIREMENTS.md).
@@ -297,5 +297,5 @@ Mission files may be JSON, YAML, or YML. YAML support requires PyYAML:
 
 ```powershell
 pip install pyyaml
-python .\run_mission.py --mission .\examples\mission_cr3bp_transfer_optimization.yaml
+python .\tools\run_mission.py --mission .\examples\mission_cr3bp_transfer_optimization.yaml
 ```

@@ -3,7 +3,7 @@
 First perform a dry run:
 
 ```powershell
-python .\run_mission.py `
+python .\tools\run_mission.py `
   --mission .\mission_from_dste.yaml `
   --dry-run
 ```
@@ -14,7 +14,7 @@ span without invoking ASSET.
 Run the complete pipeline:
 
 ```powershell
-python .\run_mission.py `
+python .\tools\run_mission.py `
   --mission .\mission_from_dste.yaml `
   --output .\runs\mission_001
 ```

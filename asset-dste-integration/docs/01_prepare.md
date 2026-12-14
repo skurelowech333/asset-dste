@@ -17,7 +17,7 @@ Confirm the tool is available:
 
 ```powershell
 python .\dste_asset_cli.py --help
-python .\run_mission.py --help
+python .\tools\run_mission.py --help
 ```
 
 Place the DSTE integrated trajectory in the repository root, for example:

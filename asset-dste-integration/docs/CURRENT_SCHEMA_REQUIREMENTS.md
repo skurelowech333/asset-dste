@@ -286,7 +286,7 @@ The single-file pipeline requires `seed.path`:
 ```json
 {
   "seed": {
-    "path": "../L1transfer_traj.dste.txt",
+    "path": "../data/L1transfer_traj.dste.txt",
     "format": "dste"
   }
 }
@@ -373,7 +373,7 @@ The smallest useful mission JSON for an endpoint-preserving handoff is:
 {
   "schema": "dste-asset-mission-v1",
   "seed": {
-    "path": "../L1transfer_traj.dste.txt",
+    "path": "../data/L1transfer_traj.dste.txt",
     "format": "dste"
   },
   "model": {

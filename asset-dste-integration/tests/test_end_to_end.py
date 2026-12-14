@@ -10,7 +10,7 @@ from mission_runner import run_mission
 
 ROOT = Path(__file__).resolve().parents[1]
 MISSION = ROOT / "examples" / "mission_cr3bp_solve.json"
-SEED = ROOT / "L1transfer_traj.dste.txt"
+SEED = ROOT / "data" / "L1transfer_traj.dste.txt"
 
 
 @unittest.skipUnless(

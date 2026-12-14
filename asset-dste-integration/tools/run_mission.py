@@ -13,6 +13,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import sys
+from pathlib import Path as _P
+
+sys.path.insert(0, str(_P(__file__).resolve().parents[1]))
 from mission_runner import run_mission as execute_mission
 
 
@@ -53,7 +57,7 @@ report = None
 
 if __name__ == "__main__":
     # Edit the paths in this block when running directly from Spyder.
-    PROJECT_DIRECTORY = Path(__file__).resolve().parent
+    PROJECT_DIRECTORY = Path(__file__).resolve().parents[1]
     MISSION_FILE = PROJECT_DIRECTORY / "examples" / "mission_cr3bp_continuation.yaml"
     OUTPUT_DIRECTORY = PROJECT_DIRECTORY / "runs" / "latest"
     report = main(MISSION_FILE, OUTPUT_DIRECTORY)

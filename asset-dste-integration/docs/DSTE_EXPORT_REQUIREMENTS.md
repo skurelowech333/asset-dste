@@ -88,7 +88,7 @@ actually enforced them.
 
 ## Automatic Discovery
 
-`solve` and `run_mission.py` automatically search for metadata in this order:
+`solve` and `tools/run_mission.py` automatically search for metadata in this order:
 
 1. `seed.metadata_path` in the mission file;
 2. `<seed stem>.metadata.json`;
@@ -98,7 +98,7 @@ actually enforced them.
 For example:
 
 ```powershell
-python .\run_mission.py `
+python .\tools\run_mission.py `
   --mission .\mission_from_dste.yaml
 ```
 

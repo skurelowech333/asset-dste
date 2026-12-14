@@ -11,7 +11,7 @@ from mission_config import load_mission, validate_mission
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "L1transfer_traj.dste.txt"
+SEED = ROOT / "data" / "L1transfer_traj.dste.txt"
 MISSION = ROOT / "examples" / "mission_cr3bp_solve.json"
 
 
