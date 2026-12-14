@@ -8,7 +8,7 @@ import dste_asset_cli
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "L1transfer_traj.dste.txt"
+SEED = ROOT / "data" / "L1transfer_traj.dste.txt"
 
 
 @unittest.skipUnless(SEED.exists(), "DSTE fixture not present")

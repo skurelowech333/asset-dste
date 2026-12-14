@@ -14,7 +14,7 @@ knowledge:
       python -m unittest discover -s tests -q
   - name: dry-run
     contents: |
-      python run_mission.py --dry-run
+      python tools/run_mission.py --dry-run
   - name: startup
     contents: |
-      python run_mission.py --mission mission_from_dste.yaml --output runs/latest
+      python tools/run_mission.py --mission mission_from_dste.yaml --output runs/latest

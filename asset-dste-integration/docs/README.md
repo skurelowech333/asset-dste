@@ -19,7 +19,7 @@ python .\dste_asset_cli.py init-from-dste `
   .\examples/dste_lunar_transfer.dste.txt `
   --output .\mission_from_dste.yaml
 
-python .\run_mission.py --mission .\mission_from_dste.yaml
+python .\tools\run_mission.py --mission .\mission_from_dste.yaml
 ```
 
 The mission file is the user-owned definition of the ASSET problem. The

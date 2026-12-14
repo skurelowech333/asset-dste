@@ -1,6 +1,6 @@
 schema: dste-asset-mission-v1
 seed:
-  path: C:\Users\N05690\OneDrive - NGC\Desktop\git\asset-dste-integration-main\asset-dste-integration-main\L1transfer_traj.dste.txt
+  path: C:\Users\N05690\OneDrive - NGC\Desktop\git\asset-dste-integration-main\asset-dste-integration-main\data\L1transfer_traj.dste.txt
   format: dste
 model:
   type: earth_moon_cr3bp

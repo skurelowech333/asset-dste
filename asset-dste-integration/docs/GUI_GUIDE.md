@@ -3,7 +3,7 @@
 For users who do not want to use the command line, double-click:
 
 ```text
-launch_mission_gui.bat
+tools\launch_mission_gui.bat
 ```
 
 The GUI is a lightweight Tkinter front end over the same mission pipeline.
@@ -33,7 +33,7 @@ asset_solution.dste.txt
 ```
 
 The GUI can also open an existing JSON or YAML mission directly. The
-`mission_gui.py` file can be run from Spyder or Python without the batch file.
+`tools/mission_gui.py` file can be run from Spyder or Python without the batch file.
 
 For a trajectory animation that verifies identical terminal states, use the
 optional tool after running a mission whose target is `dste-terminal`:

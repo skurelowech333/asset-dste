@@ -24,7 +24,7 @@ automatic pipeline, outputs, convergence, and troubleshooting.
 ## Quick Start
 
 ```powershell
-python .\run_mission.py --mission .\mission_from_dste.yaml
+python .\tools\run_mission.py --mission .\mission_from_dste.yaml
 ```
 
 Create a starter mission directly from DSTE:
