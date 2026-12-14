@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from model_adapters import MODEL_ADAPTERS, get_model_adapter
 
 try:
     import yaml
 except ImportError:  # YAML support remains optional for JSON-only installs.
     yaml = None
 
-SUPPORTED_MODELS = {"earth_moon_cr3bp", "two_body"}
+SUPPORTED_MODELS = set(MODEL_ADAPTERS)
 SUPPORTED_TARGETS = {
     "none", "dste-terminal", "lunar-circular-orbit", "user-state",
     "circular-orbit"
@@ -70,11 +71,14 @@ def validate_mission(mission: dict) -> None:
         raise ValueError("Mission specification must be a JSON object")
     model = mission.get("model", {})
     model_type = model.get("type")
-    if model_type not in SUPPORTED_MODELS:
-        raise ValueError(
-            f"Unsupported model {model_type!r}; supported models: "
-            f"{', '.join(sorted(SUPPORTED_MODELS))}"
-        )
+    adapter = get_model_adapter(model_type)
+    if model_type in {"eppr", "nbody"}:
+        options = model.get("options", {})
+        adapter.validate_options(options)
+        if float(options["epoch_jdf"]) <= float(options["epoch_jd0"]):
+            raise ValueError("model.options.epoch_jdf must exceed epoch_jd0")
+        if int(options.get("ephemeris_samples", 3000)) < 2:
+            raise ValueError("model.options.ephemeris_samples must be at least 2")
     phases = mission.get("phases")
     if not isinstance(phases, list) or not phases:
         raise ValueError("Mission specification requires a non-empty phases list")
@@ -124,6 +128,38 @@ def validate_mission(mission: dict) -> None:
                 not isinstance(boundary, list) or len(boundary) != 6
             ):
                 raise ValueError(f"{boundary_name} must contain six state values")
+    dynamics = mission.get("continuation", {}).get("dynamics", {})
+    if dynamics:
+        if dynamics.get("parameter") != "perturbation_scale":
+            raise ValueError(
+                "continuation.dynamics.parameter must be perturbation_scale"
+            )
+        values = dynamics.get("values")
+        if not isinstance(values, list) or len(values) < 2:
+            raise ValueError(
+                "continuation.dynamics.values requires at least two values"
+            )
+        values = [float(value) for value in values]
+        if (
+            values[0] != 0.0
+            or values[-1] != 1.0
+            or any(value < 0.0 or value > 1.0 for value in values)
+            or any(left >= right for left, right in zip(values, values[1:]))
+        ):
+            raise ValueError(
+                "dynamics continuation values must increase from 0.0 to 1.0"
+            )
+        if dynamics.get("on_failure", "stop") not in {
+            "stop", "raise", "retry_with_smaller_step"
+        }:
+            raise ValueError(
+                "continuation.dynamics.on_failure must be stop, raise, "
+                "or retry_with_smaller_step"
+            )
+        if float(dynamics.get("min_step", 1.0e-3)) <= 0.0:
+            raise ValueError("continuation.dynamics.min_step must be positive")
+        if int(dynamics.get("max_retries", 8)) < 1:
+            raise ValueError("continuation.dynamics.max_retries must be >= 1")
 
 
 def apply_cli_defaults(args, mission: dict):
@@ -147,6 +183,11 @@ def apply_cli_defaults(args, mission: dict):
     if time_config.get("free_final"):
         args.free_final_time = True
     args.stages = int(mission.get("continuation", {}).get("stages", args.stages))
+    dynamics = mission.get("continuation", {}).get("dynamics", {})
+    if dynamics:
+        args.dynamics_scales = [
+            float(value) for value in dynamics["values"]
+        ]
     constraints = mission.get("constraints", {})
     position_bound = constraints.get("position_bound_nd")
     if position_bound is not None:

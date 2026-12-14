@@ -54,6 +54,6 @@ report = None
 if __name__ == "__main__":
     # Edit the paths in this block when running directly from Spyder.
     PROJECT_DIRECTORY = Path(__file__).resolve().parent
-    MISSION_FILE = PROJECT_DIRECTORY / "examples" / "mission_cr3bp_solve.json"
+    MISSION_FILE = PROJECT_DIRECTORY / "examples" / "mission_cr3bp_continuation.yaml"
     OUTPUT_DIRECTORY = PROJECT_DIRECTORY / "runs" / "latest"
     report = main(MISSION_FILE, OUTPUT_DIRECTORY)

@@ -10,7 +10,7 @@ from mission_runner import run_mission
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-MISSION_PATH = PROJECT_ROOT / "examples" / "mission_cr3bp_solve.json"
+MISSION_PATH = PROJECT_ROOT / "examples" / "mission_cr3bp_continuation.yaml"
 OUTPUT_DIR = PROJECT_ROOT / "runs" / "spyder_cr3bp"
 
 # Set to True to inspect the resolved formulation without running ASSET.

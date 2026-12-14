@@ -11,6 +11,7 @@ from pathlib import Path
 
 from dste_asset_cli import main, read_seed, write_csv
 from mission_config import load_mission, resolve_seed_path
+from mission_solver import MissionSolver
 
 
 def run_mission(
@@ -34,6 +35,7 @@ def run_mission(
     if not seed_path.is_file():
         raise FileNotFoundError(f"Mission seed does not exist: {seed_path}")
 
+    solver = MissionSolver.from_file(mission_path)
     arguments = ["solve", str(mission_path)]
     if dry_run:
         arguments.append("--dry-run")
@@ -68,6 +70,7 @@ def run_mission(
     if auto_plot and mission.get("seed", {}).get("format", "dste") == "dste":
         plot_dir = run_dir / "plots"
         main(["plot", str(seed_path), str(run_dir / "solution.csv"),
+              "--mission", str(mission_path),
               "--output-dir", str(plot_dir),
               "--smooth-samples", str(smooth_samples),
               "--smooth-csv", str(run_dir / "solution_dense.csv")])

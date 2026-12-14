@@ -28,7 +28,13 @@ from asset_mission_adapter import (
     link_phases,
     split_seed,
 )
-from mission_models import build_powered_two_body, model_time_scale
+from mission_models import model_time_scale
+from ephemeris_models import convert_eppr_trajectory_to_cr3bp
+from continuation_engine import ContinuationEngine, ContinuationStage
+from model_adapters import get_model_adapter
+from provenance import build_manifest, write_manifest
+from analysis.metrics import trajectory_metrics
+from artifact_store import ArtifactStore
 
 
 def read_dste(path: Path):
@@ -191,8 +197,9 @@ def solve_command(args):
         if candidate.is_file():
             metadata_path = candidate
             break
-    if metadata_path:
-        summary["dste_metadata"] = str(metadata_path)
+    # Keep the field stable for machine-readable dry-run consumers even when
+    # the optional sidecar is not present.
+    summary["dste_metadata"] = str(metadata_path) if metadata_path else None
     if args.dry_run:
         print(json.dumps(summary, indent=2))
         return 0
@@ -399,6 +406,19 @@ def plot_comparison(args):
         raise RuntimeError("Plotting requires matplotlib") from exc
 
     dste_metadata, dste_rows = read_dste(args.dste)
+    mission = load_mission(args.mission) if args.mission else None
+    frame_label = "DSTE seed"
+    ephemeris_plot = bool(
+        mission and mission.get("model", {}).get("type") in {"eppr", "nbody"}
+    )
+    if ephemeris_plot:
+        model_seed = args.asset.parent / "seed_model_frame.csv"
+        if not model_seed.is_file():
+            raise ValueError(
+                f"Missing model-frame seed for ephemeris plot: {model_seed}"
+            )
+        _, dste_rows = read_asset_csv(model_seed)
+        frame_label = "DSTE seed (model frame)"
     asset_columns, asset_rows = read_asset_csv(args.asset)
     plotted_asset_rows = asset_rows
     if args.smooth_samples > len(asset_rows):
@@ -418,7 +438,7 @@ def plot_comparison(args):
 
     fig = plt.figure(figsize=(13, 5.5), constrained_layout=True)
     ax3d = fig.add_subplot(1, 2, 1, projection="3d")
-    ax3d.plot(*dste_xyz, color="#2166ac", linewidth=1.0, label="DSTE seed")
+    ax3d.plot(*dste_xyz, color="#2166ac", linewidth=1.0, label=frame_label)
     ax3d.plot(*asset_xyz, color="#d6604d", linewidth=2.0, label="ASSET refined")
     ax3d.scatter(*[values[0] for values in dste_xyz], color="#2166ac", s=18)
     ax3d.scatter(*[values[-1] for values in asset_xyz], color="#d6604d", s=24)
@@ -429,7 +449,7 @@ def plot_comparison(args):
     ax3d.legend()
 
     axxy = fig.add_subplot(1, 2, 2)
-    axxy.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label="DSTE seed")
+    axxy.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label=frame_label)
     axxy.plot(asset_xyz[0], asset_xyz[1], color="#d6604d", linewidth=2.0, label="ASSET refined")
     axxy.set_xlabel("x (nd)")
     axxy.set_ylabel("y (nd)")
@@ -437,33 +457,35 @@ def plot_comparison(args):
     axxy.grid(alpha=0.25)
     axxy.axis("equal")
     axxy.legend()
+    ax3d.set_title("Ephemeris-frame trajectory" if ephemeris_plot else "Rotating-frame trajectory")
     fig.savefig(output_dir / "trajectory_comparison.png", dpi=180)
     plt.close(fig)
 
-    gm1 = float(dste_metadata["GM1"].split()[0])
-    gm2 = float(dste_metadata["GM2"].split()[0])
-    moon_x = 1.0 - gm2 / (gm1 + gm2)
-    moon_radius = float(dste_metadata["rP2"].split()[0])
-    zoom_half_width = max(0.08, 20.0 * moon_radius)
-    fig, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
-    axis.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label="DSTE seed")
-    axis.plot(asset_xyz[0], asset_xyz[1], color="#d6604d", linewidth=2.0, label="ASSET refined")
-    axis.scatter([moon_x], [0.0], color="#555555", s=70, marker="o", label="Secondary body")
-    axis.set_xlim(moon_x - zoom_half_width, moon_x + zoom_half_width)
-    axis.set_ylim(-zoom_half_width, zoom_half_width)
-    axis.set_aspect("equal")
-    axis.set_xlabel("x (nd)")
-    axis.set_ylabel("y (nd)")
-    axis.set_title("Secondary-body vicinity")
-    axis.grid(alpha=0.25)
-    axis.legend()
-    fig.savefig(output_dir / "secondary_body_zoom.png", dpi=180)
-    plt.close(fig)
+    if not ephemeris_plot:
+        gm1 = float(dste_metadata["GM1"].split()[0])
+        gm2 = float(dste_metadata["GM2"].split()[0])
+        moon_x = 1.0 - gm2 / (gm1 + gm2)
+        moon_radius = float(dste_metadata["rP2"].split()[0])
+        zoom_half_width = max(0.08, 20.0 * moon_radius)
+        fig, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
+        axis.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label=frame_label)
+        axis.plot(asset_xyz[0], asset_xyz[1], color="#d6604d", linewidth=2.0, label="ASSET refined")
+        axis.scatter([moon_x], [0.0], color="#555555", s=70, marker="o", label="Secondary body")
+        axis.set_xlim(moon_x - zoom_half_width, moon_x + zoom_half_width)
+        axis.set_ylim(-zoom_half_width, zoom_half_width)
+        axis.set_aspect("equal")
+        axis.set_xlabel("x (nd)")
+        axis.set_ylabel("y (nd)")
+        axis.set_title("Secondary-body vicinity")
+        axis.grid(alpha=0.25)
+        axis.legend()
+        fig.savefig(output_dir / "secondary_body_zoom.png", dpi=180)
+        plt.close(fig)
 
     fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True, constrained_layout=True)
     labels = ("x", "y", "z")
     for index, (axis, label) in enumerate(zip(axes, labels)):
-        axis.plot(dste_time, dste_xyz[index], color="#2166ac", linewidth=1.0, label="DSTE seed")
+        axis.plot(dste_time, dste_xyz[index], color="#2166ac", linewidth=1.0, label=frame_label)
         axis.plot(asset_time, asset_xyz[index], color="#d6604d", linewidth=2.0, label="ASSET refined")
         axis.set_ylabel(f"{label} (nd)")
         axis.grid(alpha=0.25)
@@ -475,9 +497,10 @@ def plot_comparison(args):
 
     outputs = [
         "trajectory_comparison.png",
-        "secondary_body_zoom.png",
         "state_comparison.png",
     ]
+    if not ephemeris_plot:
+        outputs.insert(1, "secondary_body_zoom.png")
     controls = ("ux_nd", "uy_nd", "uz_nd")
     if all(name in asset_columns for name in controls):
         fig, axis = plt.subplots(figsize=(11, 4.5), constrained_layout=True)
@@ -541,28 +564,41 @@ def optimize(args):
         ) from exc
 
     model = mission["model"] if mission else {"type": "earth_moon_cr3bp"}
+    model_adapter = get_model_adapter(model["type"])
+    if mission and model_adapter.is_ephemeris:
+        options = model.setdefault("options", {})
+        options["spice_kernels"] = [
+            str((args.mission.parent / kernel).resolve())
+            if not Path(kernel).is_absolute() else str(Path(kernel))
+            for kernel in options.get("spice_kernels", [])
+        ]
     vf = ast.VectorFunctions
     oc = ast.OptimalControl
-    # DSTE's header uses km^3/s^2 and km; ASSET's CR3BP constructor expects SI.
-    if model["type"] == "earth_moon_cr3bp":
-        if not metadata:
-            raise ValueError("earth_moon_cr3bp requires a DSTE seed with system metadata")
-        gm1 = float(metadata["GM1"].split()[0]) * 1.0e9
-        gm2 = float(metadata["GM2"].split()[0]) * 1.0e9
-        lstar = float(metadata["lstar"].split()[0]) * 1.0e3
-        mu = gm2 / (gm1 + gm2)
+    normalization = model_adapter.normalization(metadata, model)
+    gm1 = normalization["gm1"]
+    gm2 = normalization["gm2"]
+    lstar = normalization["lstar"]
+    mu = normalization["mu"]
+    ephemeris_model = model_adapter.is_ephemeris
+    if model_adapter.name != "earth_moon_cr3bp":
+        ode, model_lstar, tstar, ephemeris_frame = model_adapter.build_ode(
+            ast, model, metadata=metadata,
+            perturbation_scale=getattr(args, "perturbation_scale", 1.0),
+        )
     else:
-        gm1 = gm2 = 0.0
-        lstar = float(model["options"]["lstar_km"]) * 1.0e3
-        mu = 0.0
-    if model["type"] == "two_body":
-        options = model.get("options", {})
-        mu_si = float(options["mu_km3_s2"]) * 1.0e9
-        lstar = float(options["lstar_km"]) * 1.0e3
-        ode, model_tstar = build_powered_two_body(ast, mu_si, lstar)
-        model_lstar, tstar = lstar, model_tstar
-    else:
-        model_lstar, tstar = lstar, math.sqrt(lstar ** 3 / (gm1 + gm2))
+        ode = model_adapter.build_controlled_ode(
+            ast, model, metadata=metadata
+        ) if args.target in (
+            "lunar-circular-orbit", "dste-terminal", "user-state",
+            "circular-orbit",
+        ) else CR3BP(gm1, gm2, lstar)
+        model_lstar, tstar = lstar, normalization["tstar"]
+
+    rows_for_model = rows
+    if ephemeris_model:
+        rows_for_model = model_adapter.prepare_seed(
+            rows, model, model.get("seed_frame", "cr3bp"), ephemeris_frame
+        )
     target_state = None
     if args.target == "user-state":
         if not mission:
@@ -571,58 +607,30 @@ def optimize(args):
             float(value) for value in mission["target"]["options"]["state"]
         ]
     if args.target in ("lunar-circular-orbit", "dste-terminal", "user-state", "circular-orbit"):
-        class PoweredCR3BP(oc.ODEBase):
-            def __init__(self, mass_ratio):
-                xu = oc.ODEArguments(6, 3)
-                x, y, z, vx, vy, vz = xu.XVec().tolist()
-                ux, uy, uz = xu.UVec().tolist()
-                r1 = vf.stack(x + mass_ratio, y, z).norm()
-                r2 = vf.stack(x - 1.0 + mass_ratio, y, z).norm()
-                r13, r23 = r1 * r1 * r1, r2 * r2 * r2
-                ax = 2.0 * vy + x - (1.0 - mass_ratio) * (x + mass_ratio) / r13 - mass_ratio * (x - 1.0 + mass_ratio) / r23 + ux
-                ay = -2.0 * vx + y - (1.0 - mass_ratio) * y / r13 - mass_ratio * y / r23 + uy
-                az = -(1.0 - mass_ratio) * z / r13 - mass_ratio * z / r23 + uz
-                super().__init__(vf.stack(vx, vy, vz, ax, ay, az), 6, 3)
-
         if model["type"] == "earth_moon_cr3bp":
-            ode = PoweredCR3BP(mu)
-        if args.target == "dste-terminal":
-            # First ASSET check: preserve DSTE's terminal event while adding
-            # the controlled phase. This isolates transcription issues from
-            # mission-target feasibility.
-            target_state = rows[-1][1:]
-        elif args.target == "lunar-circular-orbit":
-            if model["type"] != "earth_moon_cr3bp":
-                raise ValueError("lunar-circular-orbit requires earth_moon_cr3bp")
-            moon_x = 1.0 - mu
-            moon_radius_nd = float(metadata["rP2"].split()[0])
-            target_radius = moon_radius_nd + args.orbit_altitude_km / (lstar / 1.0e3)
-            # Use the DSTE terminal approach direction as the arrival longitude.
-            dx, dy = rows[-1][1] - moon_x, rows[-1][2]
-            angle = math.atan2(dy, dx)
-            rx, ry = target_radius * math.cos(angle), target_radius * math.sin(angle)
-            vc = math.sqrt(mu / target_radius)
-            # Prograde circular inertial velocity converted to the synodic rotating frame.
-            target_state = [moon_x + rx, ry, 0.0, -vc * math.sin(angle) + ry, vc * math.cos(angle) - rx, 0.0]
-        elif args.target == "circular-orbit":
-            options = mission["target"]["options"]
-            radius = float(options["radius_nd"])
-            angle = float(options.get("angle_rad", 0.0))
-            center_x = 1.0 - mu if model["type"] == "earth_moon_cr3bp" else 0.0
-            rx, ry = radius * math.cos(angle), radius * math.sin(angle)
-            vc = 1.0 / math.sqrt(radius)
-            target_state = [
-                center_x + rx, ry, 0.0,
-                -vc * math.sin(angle) + ry,
-                vc * math.cos(angle) - rx, 0.0,
-            ]
+            ode = model_adapter.build_controlled_ode(
+                ast, model, metadata=metadata
+            )
+        if target_state is None:
+            target_options = (
+                mission.get("target", {}).get("options", {})
+                if mission else {}
+            )
+            target_state = model_adapter.resolve_target_state(
+                args.target,
+                rows_for_model,
+                metadata,
+                radius_nd=target_options.get("radius_nd"),
+                angle_rad=target_options.get("angle_rad", 0.0),
+                orbit_altitude_km=args.orbit_altitude_km,
+            )
     else:
         ode = CR3BP(gm1, gm2, lstar)
 
     # ASSET phase inputs are [six states, time, controls, ODE parameters].
     # Keeping the original DSTE time values here is important: it fixes the
     # duration of the handoff and lets ASSET interpolate the seed onto its mesh.
-    guess = [[*row[1:], row[0]] + ([0.0, 0.0, 0.0] if target_state is not None else []) for row in rows]
+    guess = [[*row[1:], row[0]] + ([0.0, 0.0, 0.0] if target_state is not None else []) for row in rows_for_model]
     seed_guess = guess
     solver_status = {"converged": True, "flags": []}
 
@@ -761,6 +769,17 @@ def optimize(args):
     solution = None
     position_bound_used = bounds[-1]
     stage_targets = [target_state]
+    dynamics_scales = list(getattr(args, "dynamics_scales", [1.0]))
+    if (
+        not ephemeris_model
+        and dynamics_scales != [1.0]
+        and model["type"] != "earth_moon_cr3bp"
+    ):
+        raise ValueError(
+            "pure continuation is supported for earth_moon_cr3bp, eppr, and nbody"
+        )
+    if ephemeris_model or dynamics_scales != [1.0]:
+        stage_targets = [target_state] * len(dynamics_scales)
     if args.target == "lunar-circular-orbit" and args.stages > 1:
         start = rows[-1][1:]
         stage_targets = [
@@ -768,14 +787,28 @@ def optimize(args):
             for stage in range(1, args.stages + 1)
         ]
     stage_guess = guess
+    artifacts = ArtifactStore(args.output.parent)
     multiphase = bool(args.mission and len(load_mission(args.mission)["phases"]) > 1)
-    for stage_index, stage_target in enumerate(stage_targets):
+    def trajectory_csv_rows(trajectory):
+        return [
+            [point[6], *point[:6], *point[7:10]]
+            if target_state is not None else [point[6], *point[:6]]
+            for point in trajectory
+        ]
+
+    def solve_continuation_stage(stage_index, stage_target, stage_scale, guess):
+        if ephemeris_model:
+            args.perturbation_scale = stage_scale
+            ode, model_lstar, tstar, ephemeris_frame = model_adapter.build_ode(
+                ast, model, metadata=metadata,
+                perturbation_scale=stage_scale,
+            )
         stage_solution = None
         for position_bound in bounds:
             if multiphase and stage_index == len(stage_targets) - 1:
                 stage_solution = solve_multiphase(position_bound)
             else:
-                stage_solution = solve_phase(position_bound, stage_guess, stage_target)
+                stage_solution = solve_phase(position_bound, guess, stage_target)
             if not stage_solution:
                 raise RuntimeError("ASSET returned an empty trajectory")
             terminal_residual = (
@@ -785,29 +818,70 @@ def optimize(args):
             position_bound_used = position_bound
             if terminal_residual <= max(args.tolerance * 10.0, 1.0e-8):
                 break
-        solution = stage_solution
+        return stage_solution, terminal_residual
+
+    stage_cursor = 0
+
+    def solve_stage(stage_scale, guess):
+        nonlocal stage_cursor
+        stage_index = stage_cursor
+        stage_cursor += 1
+        stage_solution, terminal_residual = solve_continuation_stage(
+            stage_index,
+            stage_targets[stage_index],
+            stage_scale,
+            guess,
+        )
+        return ContinuationStage(
+            parameter=stage_scale,
+            solution=stage_solution,
+            terminal_residual=terminal_residual,
+            converged=terminal_residual <= max(args.tolerance * 10.0, 1.0e-8),
+            metadata={"stage_index": stage_index},
+        )
+
+    def persist_stage(stage):
+        stage_solution = stage.solution
+        stage_scale = stage.parameter
+        if dynamics_scales != [1.0]:
+            stage_path = artifacts.continuation_stage(stage_scale)
+            write_csv(stage_path, trajectory_csv_rows(stage_solution))
+            if model["type"] == "eppr" and model.get("optimization_frame") != "cr3bp":
+                original_rows = convert_eppr_trajectory_to_cr3bp(
+                    ephemeris_frame,
+                    [[point[6], *point[:6]] for point in stage_solution],
+                )
+                write_csv(
+                    args.output.parent
+                    / f"continuation_scale_{stage_scale:g}_cr3bp.csv",
+                    original_rows,
+                )
+    continuation_results = []
+    continuation = load_mission(args.mission).get("continuation", {}) if args.mission else {}
+    dynamics_config = continuation.get("dynamics", {})
+    continuation_results = ContinuationEngine(
+        dynamics_scales,
+        on_failure=dynamics_config.get("on_failure", "stop"),
+        min_step=float(dynamics_config.get("min_step", 1.0e-3)),
+        max_retries=int(dynamics_config.get("max_retries", 8)),
+    ).run(stage_guess, solve_stage, persist_stage=persist_stage)
+    if continuation_results:
+        solution = continuation_results[-1].solution
         stage_guess = solution
-        if terminal_residual > max(args.tolerance * 10.0, 1.0e-8):
-            break
     if not solution:
         raise RuntimeError("ASSET returned an empty trajectory")
     has_controls = target_state is not None
-    out_rows = [[point[6], *point[:6], *point[7:10]] if has_controls else [point[6], *point[:6]] for point in solution]
+    out_rows = trajectory_csv_rows(solution)
     write_csv(args.output, out_rows)
+    if ephemeris_model:
+        write_csv(args.output.parent / "seed_model_frame.csv", [
+            [row[0], *row[1:7]] for row in rows_for_model
+        ])
     terminal_delta = [solution[-1][i] - seed_guess[-1][i] for i in range(6)]
-    seed_times = [row[0] for row in rows]
-    max_path_delta = 0.0
-    for point in solution:
-        state = point[:6]
-        t = point[6]
-        right = min(bisect.bisect_left(seed_times, t), len(rows) - 1)
-        left = max(right - 1, 0)
-        if right == left:
-            seed_state = rows[left][1:]
-        else:
-            f = (t - rows[left][0]) / (rows[right][0] - rows[left][0])
-            seed_state = [rows[left][k] + f * (rows[right][k] - rows[left][k]) for k in range(1, 7)]
-        max_path_delta = max(max_path_delta, *(abs(state[i] - seed_state[i]) for i in range(6)))
+    metrics = trajectory_metrics(solution, rows_for_model, lstar, tstar)
+    max_path_delta = metrics["max_state_delta_from_DSTE_seed_nd"]
+    rms_seed_delta = metrics["rms_state_delta_from_DSTE_seed_nd"]
+    integrated_control_m_s = metrics["integrated_control_m_s"]
     max_control_nd = max((abs(value) for point in solution for value in point[7:10]), default=0.0) if has_controls else None
     max_control_m_s2 = max_control_nd * lstar / (tstar * tstar) if has_controls else None
     terminal_residual = max(abs(solution[-1][i] - target_state[i]) for i in range(6)) if has_controls else None
@@ -826,6 +900,8 @@ def optimize(args):
     report = {
         "input": str(args.input), "output": str(args.output),
         "model": model,
+        "model_adapter": model_adapter.diagnostics(model),
+        "dynamics_scales": dynamics_scales if ephemeris_model else [1.0],
         "target": args.target,
         "target_altitude_km": args.orbit_altitude_km if has_controls and args.target == "lunar-circular-orbit" else None,
         "free_final_time": args.free_final_time if has_controls else False,
@@ -856,7 +932,8 @@ def optimize(args):
         ),
         "solver_converged": solver_status["converged"],
         "solver_flags": solver_status["flags"],
-        "max_state_delta_from_DSTE_seed_nd": max_path_delta,
+        **metrics,
+        "rms_state_delta_from_DSTE_seed_nd": rms_seed_delta,
         "max_terminal_state_delta_from_DSTE_seed_nd": max(abs(v) for v in terminal_delta),
         "terminal_target_residual_nd": terminal_residual,
         "control_bound_m_s2": args.max_accel_m_s2 if has_controls else None,
@@ -874,6 +951,7 @@ def optimize(args):
             if position_bound_active else None
         ),
         "max_control_component_m_s2": max_control_m_s2,
+        "integrated_control_m_s": integrated_control_m_s if has_controls else None,
         "scope": (
             "powered DSTE-terminal matching with bounded position and quadratic control-effort objective"
             if has_controls and args.target == "dste-terminal"
@@ -884,8 +962,20 @@ def optimize(args):
             else "ballistic CR3BP feasibility transcription; no mission objective or controls"
         ),
     }
-    report_path = args.output.with_suffix(".report.json")
+    report_path = artifacts.report
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    mission_path = Path(args.mission).resolve() if args.mission else None
+    mission_spec = load_mission(mission_path) if mission_path else None
+    write_manifest(
+        artifacts.manifest,
+        build_manifest(
+            output_dir=args.output.parent,
+            mission=mission_spec,
+            mission_path=mission_path,
+            report=report,
+            seed_path=Path(args.input),
+        ),
+    )
     print(json.dumps(report, indent=2))
     return 0 if converged else 3
 
@@ -932,6 +1022,10 @@ def main(argv=None):
     p_plot = sub.add_parser("plot", help="plot a DSTE seed against an ASSET CSV")
     p_plot.add_argument("dste", type=Path, help="DSTE integrated trajectory file")
     p_plot.add_argument("asset", type=Path, help="ASSET solution CSV")
+    p_plot.add_argument(
+        "--mission", type=Path,
+        help="mission YAML/JSON; enables model-frame reference plotting for EPPR/N-body",
+    )
     p_plot.add_argument("--output-dir", type=Path, default=Path("plots"))
     p_plot.add_argument(
         "--smooth-samples", type=int, default=1000,
@@ -982,6 +1076,12 @@ def main(argv=None):
     p_opt.add_argument("--seed-tracking-weight", type=float, default=0.0)
     p_opt.add_argument("--time-objective-weight", type=float, default=0.0)
     p_opt.add_argument("--fuel-objective-weight", type=float, default=0.0)
+    p_opt.add_argument(
+        "--perturbation-scale",
+        type=float,
+        default=1.0,
+        help="single EPPR/N-body perturbation scale when no mission schedule is used",
+    )
     p_opt.add_argument(
         "--free-final-time", action="store_true",
         help="allow powered ASSET solves to vary final time within configured scales",

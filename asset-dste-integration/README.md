@@ -84,7 +84,7 @@ python .\dste_asset_cli.py inspect .\path\to\your\trajectory.dste.txt --csv .\ru
 Run a controlled transfer phase to a 100 km prograde, equatorial circular lunar orbit:
 
 ```powershell
-python .\dste_asset_cli.py refine .\L1transfer_traj.dste.txt --target lunar-circular-orbit --orbit-altitude-km 100 --max-accel-m-s2 0.01 --segments 100 --output .\runs\lunar_orbit\solution.csv
+python .\dste_asset_cli.py refine .\examples/dste_lunar_transfer.dste.txt --target lunar-circular-orbit --orbit-altitude-km 100 --max-accel-m-s2 0.01 --segments 100 --output .\runs\lunar_orbit\solution.csv
 ```
 
 `--target lunar-circular-orbit` selects the target. `--orbit-altitude-km` sets altitude above the lunar radius in the DSTE header. `--max-accel-m-s2` sets the componentwise acceleration bound. The target orbit is equatorial and prograde; its arrival longitude is derived from the DSTE trajectory's terminal position. The powered ODE adds three rotating-frame acceleration controls, and the phase minimizes the integral of their squared magnitude. The objective is a control-effort proxy, not propellant or fuel-optimality. ASSET's documented ODE/phase API supports controlled dynamics and integral objectives. [Controlled ODE example](https://alabamaasrl.github.io/asset_asrl/examples/ReentryExample.html), [integral control-effort example](https://alabamaasrl.github.io/asset_asrl/examples/CartPole.html).
@@ -110,7 +110,7 @@ from the completed trajectory, not as a solver-enforced DSTE constraint:
 ```powershell
 javac .\tools\DsteMetadataExtractor.java
 java -cp .\tools DsteMetadataExtractor `
-  .\L1transfer_traj.dste.txt `
+  .\examples/dste_lunar_transfer.dste.txt `
   ".\2026 DSTE Download\dste\missionplans\patchpointsconfigfile.json" `
   .\dste_metadata.json
 ```
@@ -119,7 +119,7 @@ This manual command is only needed when creating the bridge artifact for an
 existing DSTE export:
 
 ```powershell
-python .\dste_asset_cli.py refine .\L1transfer_traj.dste.txt `
+python .\dste_asset_cli.py refine .\examples/dste_lunar_transfer.dste.txt `
   --dste-metadata .\dste_metadata.json `
   --target lunar-circular-orbit `
   --segments 100 `
@@ -138,7 +138,7 @@ specification. This is the beginning of the model/mission/solver separation:
 ```powershell
 python .\dste_asset_cli.py validate-mission .\examples\mission_lunar_terminal.json
 
-python .\dste_asset_cli.py refine .\L1transfer_traj.dste.txt `
+python .\dste_asset_cli.py refine .\examples/dste_lunar_transfer.dste.txt `
   --mission .\examples\mission_lunar_terminal.json `
   --output .\asset_mission_refined.csv
 ```
@@ -154,11 +154,11 @@ time. `seed_deviation` is a quadratic reference-tracking objective evaluated
 over each phase's DSTE seed chord:
 
 ```powershell
-python .\dste_asset_cli.py refine .\L1transfer_traj.dste.txt `
+python .\dste_asset_cli.py refine .\examples/dste_lunar_transfer.dste.txt `
   --mission .\examples\mission_multiphase_terminal.json `
   --output .\runs\multiphase_refined\solution.csv
 
-python .\dste_asset_cli.py plot .\L1transfer_traj.dste.txt `
+python .\dste_asset_cli.py plot .\examples/dste_lunar_transfer.dste.txt `
   .\runs\multiphase_refined\solution.csv `
   --output-dir .\runs\multiphase_refined\plots
 ```
@@ -184,7 +184,7 @@ Convert the ASSET CSV to DSTE's native integrated-trajectory text file. The temp
 ```powershell
 python .\dste_asset_cli.py export-dste `
   .\runs\multiphase_refined\solution.csv `
-  --template .\L1transfer_traj.dste.txt `
+  --template .\examples/dste_lunar_transfer.dste.txt `
   --output .\runs\multiphase_refined\asset_solution.dste.txt
 ```
 
@@ -199,7 +199,7 @@ and (for powered solutions) a control-history plot:
 
 ```powershell
 python .\dste_asset_cli.py plot `
-  .\L1transfer_traj.dste.txt `
+  .\examples/dste_lunar_transfer.dste.txt `
   .\runs\multiphase_refined\solution.csv `
   --output-dir .\runs\multiphase_refined\plots
 ```
@@ -252,7 +252,7 @@ pipeline is documented in [`docs/USAGE_EXAMPLES.md`](docs/USAGE_EXAMPLES.md).
 Command-line users can override the same settings without editing the file:
 
 ```powershell
-python .\run_mission.py --mission .\examples\mission_cr3bp_solve.json --output .\runs\cr3bp
+python .\run_mission.py --mission .\examples\mission_cr3bp_continuation.yaml --output .\runs\cr3bp
 ```
 
 Use `--dry-run` to check the mission before solving:
@@ -289,7 +289,7 @@ generated automatically:
 
 ```powershell
 python .\dste_asset_cli.py init-from-dste `
-  .\L1transfer_traj.dste.txt `
+  .\examples/dste_lunar_transfer.dste.txt `
   --output .\mission_from_dste.yaml
 ```
 
