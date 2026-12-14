@@ -1,32 +1,28 @@
-# Documentation Index
+# DSTE to ASSET Guide
 
-## User Workflow
+This guide follows one trajectory from a DSTE export to an ASSET solution,
+plots, reports, and an optional DSTE-compatible export.
 
-- [`GUI_GUIDE.md`](GUI_GUIDE.md) - no-command-line workflow
-- [`dste_to_asset_guide/README.md`](dste_to_asset_guide/README.md) -
-  step-by-step DSTE-to-ASSET workflow
-- [`../tools/README.md`](../tools/README.md) - optional development utilities
-- [`USAGE_EXAMPLES.md`](USAGE_EXAMPLES.md) -
-  documentation map and quick start
+Read the chunks in order:
 
-## Current Implementation
+1. [Prepare the workspace](01_prepare.md)
+2. [Create and validate the mission](02_inspect_dste.md)
+3. [Customize the mission definition](03_define_mission.md)
+4. [Run the optimization](04_run_pipeline.md)
+5. [Read plots and outputs](05_outputs.md)
+6. [Interpret and troubleshoot](06_interpretation.md)
 
-- [`CURRENT_SCHEMA_REQUIREMENTS.md`](CURRENT_SCHEMA_REQUIREMENTS.md) -
-  fields accepted by the current adapter
-- [`DSTE_EXPORT_REQUIREMENTS.md`](DSTE_EXPORT_REQUIREMENTS.md) -
-  proposed trajectory sidecar for automatic metadata handoff
-- [`OPTIMIZATION_EXAMPLES.md`](OPTIMIZATION_EXAMPLES.md) -
-  representative optimization evidence
+The shortest path is:
 
-## Architecture and Planning
+```powershell
+python .\dste_asset_cli.py init-from-dste `
+  .\examples/dste_lunar_transfer.dste.txt `
+  --output .\mission_from_dste.yaml
 
-- [`DSTE_ASSET_TECHNICAL_ARTICLE.tex`](DSTE_ASSET_TECHNICAL_ARTICLE.tex) -
-  technical research article with architecture diagrams and results plots
-- [`DSTE_ASSET_HANDOFF_SCHEMA.md`](DSTE_ASSET_HANDOFF_SCHEMA.md) -
-  proposed future DSTE export contract
-- [`SOW_TRACEABILITY.md`](SOW_TRACEABILITY.md) -
-  SOW mapping and remaining evidence
-- [`dste_asset_investigation_paper.tex`](dste_asset_investigation_paper.tex) -
-  technical investigation paper
-- [`dste_asset_handoff_presentation.tex`](dste_asset_handoff_presentation.tex) -
-  technical briefing source
+python .\run_mission.py --mission .\mission_from_dste.yaml
+```
+
+The mission file is the user-owned definition of the ASSET problem. The
+DSTE file supplies the trajectory seed and DSTE metadata. Seed inspection is
+performed automatically during mission generation and the pipeline dry run;
+the standalone `inspect` command remains available for diagnostics.
