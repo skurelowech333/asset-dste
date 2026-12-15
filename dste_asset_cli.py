@@ -255,23 +255,7 @@ def solve_command(args):
         ) * 1.1,
         "dry_run": args.dry_run,
     }
-    metadata_path = None
-    configured_metadata = mission.get("seed", {}).get("metadata_path")
-    metadata_candidates = (
-        [Path(configured_metadata)] if configured_metadata else []
-    ) + [
-        seed.with_suffix(".metadata.json"),
-        seed.with_suffix(".handoff.json"),
-        seed.parent / "dste_metadata.json",
-    ]
-    for candidate in metadata_candidates:
-        candidate = candidate if candidate.is_absolute() else args.mission.parent / candidate
-        if candidate.is_file():
-            metadata_path = candidate
-            break
-    # Keep the field stable for machine-readable dry-run consumers even when
-    # the optional sidecar is not present.
-    summary["dste_metadata"] = str(metadata_path) if metadata_path else None
+    summary["position_bound_source"] = "trajectory_samples"
     if args.dry_run:
         print(json.dumps(summary, indent=2))
         return 0
@@ -285,7 +269,7 @@ def solve_command(args):
     result = main([
         "refine", str(seed), "--mission", str(args.mission),
         "--output", str(output),
-    ] + (["--dste-metadata", str(metadata_path)] if metadata_path else []))
+    ])
     print(json.dumps({
         **summary,
         "output_directory": str(output_dir),
@@ -423,22 +407,13 @@ def read_asset_csv(path: Path):
     return reader.fieldnames, rows
 
 
-def read_observed_position_bound(path: Path):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        observed = data["observed_bounds"]
-        values = [
-            abs(float(observed[key]))
-            for key in ("x_nd_min", "x_nd_max", "y_nd_min", "y_nd_max",
-                        "z_nd_min", "z_nd_max")
-        ]
-    except (KeyError, TypeError, ValueError, OSError, json.JSONDecodeError) as exc:
-        raise ValueError(
-            f"Invalid DSTE metadata JSON or observed_bounds: {path}"
-        ) from exc
-    bound = max(values)
+def observed_position_bound_from_rows(rows):
+    """Calculate the observed position envelope directly from trajectory samples."""
+    if not rows:
+        raise ValueError("Cannot calculate a position envelope from an empty trajectory")
+    bound = max(abs(row[index]) for row in rows for index in (1, 2, 3))
     if not math.isfinite(bound) or bound <= 0:
-        raise ValueError(f"DSTE observed position bound must be positive: {path}")
+        raise ValueError("Trajectory observed position bound must be positive")
     return bound
 
 
@@ -618,10 +593,7 @@ def plot_comparison(args):
 def optimize(args):
     mission = load_mission(args.mission) if args.mission else None
     metadata, rows = read_seed(args.input, mission)
-    observed_position_bound = (
-        read_observed_position_bound(args.dste_metadata)
-        if args.dste_metadata else None
-    )
+    observed_position_bound = observed_position_bound_from_rows(rows)
 
     # Support an isolated Windows --target install stored next to this script.
     runtime = Path(__file__).resolve().parent / "asset_asrl_runtime"
@@ -1029,7 +1001,7 @@ def optimize(args):
         "position_bound_abs_nd": position_bound_used if has_controls else None,
         "position_bound_initial_nd": initial_position_bound if has_controls else None,
         "position_bound_source": (
-            str(args.dste_metadata) if has_controls and args.dste_metadata else "cli_default"
+            "trajectory_samples" if has_controls else "not_applicable"
         ),
         "position_bound_auto_relaxed": position_bound_used > initial_position_bound if has_controls else False,
         "position_bound_attempts_nd": bounds if has_controls else None,
@@ -1204,11 +1176,6 @@ def main(argv=None):
         type=float,
         default=6.0,
         help="maximum automatic relaxed position bound (default: 6.0)",
-    )
-    p_opt.add_argument(
-        "--dste-metadata",
-        type=Path,
-        help="JSON metadata file with an observed position envelope",
     )
     p_opt.set_defaults(func=optimize)
     args = parser.parse_args(argv)
