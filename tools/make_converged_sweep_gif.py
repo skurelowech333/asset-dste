@@ -17,26 +17,20 @@ def read_xy(path):
     with path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     time = np.array([float(row["t_nd"]) for row in rows])
-    values = np.array([
-        [float(row["x_nd"]), float(row["y_nd"])] for row in rows
-    ])
+    values = np.array([[float(row["x_nd"]), float(row["y_nd"])] for row in rows])
     return time, values
 
 
 def sample_xy(time, values, target_time):
     from scipy.interpolate import CubicSpline
-    return np.column_stack([
-        CubicSpline(time, values[:, index])(target_time)
-        for index in range(values.shape[1])
-    ])
+    return np.column_stack([CubicSpline(time, values[:, index])(target_time) for index in range(values.shape[1])])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dste", type=Path)
     parser.add_argument("sweep", type=Path)
-    parser.add_argument("--output", type=Path,
-                        default=Path("converged_terminal_sweep.gif"))
+    parser.add_argument("--output", type=Path, default=Path("converged_terminal_sweep.gif"))
     parser.add_argument("--frames", type=int, default=180)
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--dpi", type=int, default=120)
@@ -45,9 +39,7 @@ def main():
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation, PillowWriter
 
-    summary = json.loads(
-        (args.sweep / "sweep_summary.json").read_text(encoding="utf-8")
-    )
+    summary = json.loads((args.sweep / "sweep_summary.json").read_text(encoding="utf-8"))
     converged = [
         record for record in summary
         if record.get("status") == "terminal_target_met"
@@ -85,8 +77,7 @@ def main():
         f"Converged ASSET solutions versus DSTE ({len(solutions)} cases)",
         color=text, fontsize=16, fontweight="bold",
     )
-    dste_line, = axis.plot([], [], "--", color="#71b7ff", linewidth=2.8,
-                           label="DSTE reference")
+    dste_line, = axis.plot([], [], "--", color="#71b7ff", linewidth=2.8, label="DSTE reference")
     asset_lines = [
         axis.plot(
             [], [], color="#ff6b57", linewidth=1.2, alpha=0.65,
@@ -119,10 +110,7 @@ def main():
         for line, marker, solution in zip(asset_lines, asset_markers, solutions):
             line.set_data(solution[:frame + 1, 0], solution[:frame + 1, 1])
             marker.set_data([solution[frame, 0]], [solution[frame, 1]])
-        time_text.set_text(
-            f"normalized time: {frame / (args.frames - 1):.1%}\n"
-            f"DSTE t={target_time[frame]:.3f} nd"
-        )
+        time_text.set_text(f"normalized time: {frame / (args.frames - 1):.1%}\n" f"DSTE t={target_time[frame]:.3f} nd")
         return [dste_line, dste_marker, time_text, *asset_lines, *asset_markers]
 
     animation = FuncAnimation(

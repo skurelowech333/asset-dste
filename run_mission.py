@@ -33,9 +33,7 @@ def run(mission_file=MISSION_FILE, output_directory=OUTPUT_DIRECTORY, dry_run=DR
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Run one mission from the command line or Spyder."
-    )
+    parser = argparse.ArgumentParser(description="Run one mission from the command line or Spyder.")
     parser.add_argument(
         "--mission", type=Path, default=MISSION_FILE,
         help=f"mission JSON/YAML (default: {MISSION_FILE})",

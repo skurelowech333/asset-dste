@@ -11,7 +11,6 @@ from pathlib import Path
 
 from dste_asset_cli import main, read_seed, write_csv
 from mission_config import load_mission, resolve_seed_path
-from mission_solver import MissionSolver
 
 
 def run_mission(
@@ -35,7 +34,6 @@ def run_mission(
     if not seed_path.is_file():
         raise FileNotFoundError(f"Mission seed does not exist: {seed_path}")
 
-    solver = MissionSolver.from_file(mission_path)
     arguments = ["solve", str(mission_path)]
     if dry_run:
         arguments.append("--dry-run")
@@ -80,8 +78,7 @@ def run_mission(
         artifacts["dense_csv"] = str(run_dir / "solution_dense.csv")
     if auto_export and mission.get("seed", {}).get("format", "dste") == "dste":
         export_path = run_dir / "asset_solution.dste.txt"
-        main(["export-dste", str(run_dir / "solution.csv"),
-              "--template", str(seed_path), "--output", str(export_path)])
+        main(["export-dste", str(run_dir / "solution.csv"), "--template", str(seed_path), "--output", str(export_path)])
         artifacts["dste_export"] = str(export_path)
     report["pipeline_artifacts"] = artifacts
     return report

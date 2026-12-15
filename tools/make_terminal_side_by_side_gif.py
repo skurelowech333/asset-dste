@@ -20,9 +20,7 @@ def make_gif(args):
     _, nonterminal_rows = read_asset_csv(args.nonterminal)
     _, terminal_rows = read_asset_csv(args.terminal)
     dste_time, dste_state = resample(dste_rows, args.frames)
-    nonterminal_time, nonterminal_state = resample(
-        nonterminal_rows, args.frames
-    )
+    nonterminal_time, nonterminal_state = resample(nonterminal_rows, args.frames)
     terminal_time, terminal_state = resample(terminal_rows, args.frames)
 
     all_x = np.concatenate((
@@ -96,10 +94,7 @@ def make_gif(args):
                 edgecolor="#52606d", alpha=0.92,
             ),
         )
-        animated.append(
-            (dste_line, asset_line, dste_marker, asset_marker, info,
-             asset_state, asset_time)
-        )
+        animated.append((dste_line, asset_line, dste_marker, asset_marker, info, asset_state, asset_time))
 
     fig.suptitle(
         "DSTE integrated trajectory versus ASSET solutions",
@@ -109,30 +104,18 @@ def make_gif(args):
     def update(frame):
         artists = []
         for dste_line, asset_line, dste_marker, asset_marker, info, state, time in animated:
-            dste_line.set_data(
-                dste_state[:frame + 1, 0], dste_state[:frame + 1, 1]
-            )
-            asset_line.set_data(
-                state[:frame + 1, 0], state[:frame + 1, 1]
-            )
-            dste_marker.set_data(
-                [dste_state[frame, 0]], [dste_state[frame, 1]]
-            )
-            asset_marker.set_data(
-                [state[frame, 0]], [state[frame, 1]]
-            )
-            delta = np.linalg.norm(
-                dste_state[frame, :3] - state[frame, :3]
-            )
+            dste_line.set_data(dste_state[: frame + 1, 0], dste_state[: frame + 1, 1])
+            asset_line.set_data(state[: frame + 1, 0], state[: frame + 1, 1])
+            dste_marker.set_data([dste_state[frame, 0]], [dste_state[frame, 1]])
+            asset_marker.set_data([state[frame, 0]], [state[frame, 1]])
+            delta = np.linalg.norm(dste_state[frame, :3] - state[frame, :3])
             info.set_text(
                 f"normalized time: {frame / (args.frames - 1):.1%}\n"
                 f"DSTE t={dste_time[frame]:.3f} nd\n"
                 f"ASSET t={time[frame]:.3f} nd\n"
                 f"position delta: {delta:.4f} nd"
             )
-            artists.extend(
-                (dste_line, asset_line, dste_marker, asset_marker, info)
-            )
+            artists.extend((dste_line, asset_line, dste_marker, asset_marker, info))
         return artists
 
     animation = FuncAnimation(
@@ -149,8 +132,7 @@ def main():
     parser.add_argument("dste", type=Path)
     parser.add_argument("nonterminal", type=Path)
     parser.add_argument("terminal", type=Path)
-    parser.add_argument("--output", type=Path,
-                        default=Path("terminal_vs_nonterminal_side_by_side.gif"))
+    parser.add_argument("--output", type=Path, default=Path("terminal_vs_nonterminal_side_by_side.gif"))
     parser.add_argument("--frames", type=int, default=180)
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--interval-ms", type=int, default=33)

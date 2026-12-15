@@ -6,11 +6,10 @@ incrementally moved behind this API.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from dste_asset_cli import main
-from mission_config import load_mission, resolve_seed_path
+from mission_config import load_mission
+from mission_runner import run_mission
 
 
 class MissionSolver:
@@ -28,20 +27,8 @@ class MissionSolver:
         return self.specification
 
     def solve(self, output_dir, *, dry_run=False):
-        arguments = ["solve", str(self.mission_path)]
-        if dry_run:
-            arguments.append("--dry-run")
-        else:
-            arguments.extend(["--output", str(Path(output_dir).resolve())])
-        exit_code = main(arguments)
-        if exit_code not in (0, None):
-            raise RuntimeError(f"Mission solve failed with exit code {exit_code}")
-        if dry_run:
-            return {
-                "mission": str(self.mission_path),
-                "seed": str(resolve_seed_path(self.mission_path, self.specification)),
-                "model": self.specification["model"]["type"],
-                "dry_run": True,
-            }
-        report_path = Path(output_dir).resolve() / "solution.report.json"
-        return json.loads(report_path.read_text(encoding="utf-8"))
+        return run_mission(
+            self.mission_path,
+            output_dir=None if dry_run else Path(output_dir).resolve(),
+            dry_run=dry_run,
+        )

@@ -26,8 +26,7 @@ class BridgeTests(unittest.TestCase):
             dste_asset_cli.write_csv(output, rows)
             with output.open(newline="", encoding="utf-8") as stream:
                 result = list(csv.reader(stream))
-        self.assertEqual(result[0], ["t_nd", "x_nd", "y_nd", "z_nd",
-                                     "vx_nd", "vy_nd", "vz_nd"])
+        self.assertEqual(result[0], ["t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd"])
         self.assertEqual(len(result) - 1, len(rows))
 
     def test_export_round_trip_keeps_states_and_writes_manifest(self):
@@ -37,14 +36,10 @@ class BridgeTests(unittest.TestCase):
             asset_csv = directory / "solution.csv"
             dste_asset_cli.write_csv(asset_csv, rows[::100])
             output = directory / "solution.dste.txt"
-            args = type("Args", (), {
-                "template": SEED, "input": asset_csv, "output": output
-            })()
+            args = type("Args", (), {"template": SEED, "input": asset_csv, "output": output})()
             dste_asset_cli.export_dste(args)
             exported_metadata, exported_rows = dste_asset_cli.read_dste(output)
-            manifest = json.loads(
-                output.with_suffix(".manifest.json").read_text()
-            )
+            manifest = json.loads(output.with_suffix(".manifest.json").read_text())
         self.assertEqual(exported_metadata["regime"], metadata["regime"])
         self.assertEqual(len(exported_rows), len(rows[::100]))
         self.assertEqual(manifest["samples"], len(rows[::100]))

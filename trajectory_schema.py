@@ -31,9 +31,7 @@ def parse_document(path) -> dict:
         text = path.read_text(encoding="utf-8")
         if path.suffix.lower() in {".yaml", ".yml"}:
             if yaml is None:
-                raise ValueError(
-                    "YAML trajectories require PyYAML; install it with `pip install pyyaml`"
-                )
+                raise ValueError("YAML trajectories require PyYAML; install it with `pip install pyyaml`")
             document = yaml.safe_load(text)
         else:
             document = json.loads(text)
@@ -72,9 +70,7 @@ def validate_document(document: Any, *, formal: bool = False) -> dict:
             error = errors[0]
             location = ".".join(str(part) for part in error.absolute_path)
             where = f" at {location}" if location else ""
-            raise ValueError(
-                f"Trajectory does not conform to JSON Schema{where}: {error.message}"
-            )
+            raise ValueError(f"Trajectory does not conform to JSON Schema{where}: {error.message}")
     return normalized
 
 
@@ -95,6 +91,12 @@ def _number(value: Any, field: str) -> float:
     return result
 
 
+def _numbers(value: Any, length: int, field: str) -> list[float]:
+    if not isinstance(value, list) or len(value) != length:
+        raise ValueError(f"{field} must contain {length} values")
+    return [_number(item, f"{field}[{index}]") for index, item in enumerate(value)]
+
+
 def _validate_samples(samples: Any, segment_name: str) -> list[list[float]]:
     if not isinstance(samples, list) or len(samples) < 2:
         raise ValueError(f"{segment_name}.samples must contain at least two samples")
@@ -104,24 +106,10 @@ def _validate_samples(samples: Any, segment_name: str) -> list[list[float]]:
             raise ValueError(f"{segment_name}.samples[{index}] must be an object")
         time = _number(sample.get("t"), f"{segment_name}.samples[{index}].t")
         state = sample.get("state")
-        if not isinstance(state, list) or len(state) != 6:
-            raise ValueError(
-                f"{segment_name}.samples[{index}].state must contain six values"
-            )
-        row = [time] + [
-            _number(value, f"{segment_name}.samples[{index}].state[{position}]")
-            for position, value in enumerate(state)
-        ]
+        row = [time] + _numbers(state, 6, f"{segment_name}.samples[{index}].state")
         control = sample.get("control")
         if control is not None:
-            if not isinstance(control, list) or len(control) != 3:
-                raise ValueError(
-                    f"{segment_name}.samples[{index}].control must contain three values"
-                )
-            row.extend([
-                _number(value, f"{segment_name}.samples[{index}].control[{position}]")
-                for position, value in enumerate(control)
-            ])
+            row.extend(_numbers(control, 3, f"{segment_name}.samples[{index}].control"))
         rows.append(row)
     if not all(left[0] < right[0] for left, right in zip(rows, rows[1:])):
         raise ValueError(f"{segment_name}.samples time must be strictly increasing")
@@ -143,9 +131,7 @@ def validate_trajectory(document: Any) -> dict:
     ):
         raise ValueError("model.epoch.scale must be provided when epoch is present")
     if epoch and epoch["scale"] != "relative" and not epoch.get("value"):
-        raise ValueError(
-            "model.epoch.value is required unless model.epoch.scale is relative"
-        )
+        raise ValueError("model.epoch.value is required unless model.epoch.scale is relative")
     units = model.get("units")
     if units is not None:
         if not isinstance(units, dict):
@@ -164,9 +150,7 @@ def validate_trajectory(document: Any) -> dict:
             if value <= 0:
                 raise ValueError(f"model.normalization.{name} must be positive")
     elif normalization and normalization.get("type") != "dimensional":
-        raise ValueError(
-            "model.normalization.type must be dimensional or nondimensional"
-        )
+        raise ValueError("model.normalization.type must be dimensional or nondimensional")
     bodies = model.get("bodies")
     if bodies is not None:
         if not isinstance(bodies, dict):
@@ -177,9 +161,7 @@ def validate_trajectory(document: Any) -> dict:
                 raise ValueError(f"model.bodies.{role} must be an object")
             if body.get("name") is not None and not isinstance(body["name"], str):
                 raise ValueError(f"model.bodies.{role}.name must be a string when provided")
-            if "mu_km3_s2" in body and _number(
-                body["mu_km3_s2"], f"model.bodies.{role}.mu_km3_s2"
-            ) <= 0:
+            if "mu_km3_s2" in body and _number(body["mu_km3_s2"], f"model.bodies.{role}.mu_km3_s2") <= 0:
                 raise ValueError(f"model.bodies.{role}.mu_km3_s2 must be positive")
     dynamics = model.get("dynamics")
     if dynamics is not None and (
@@ -187,10 +169,7 @@ def validate_trajectory(document: Any) -> dict:
         "cr3bp", "two_body", "eppr", "nbody"
         }
     ):
-        raise ValueError(
-            "model.dynamics.type must be one of: "
-            "cr3bp, two_body, eppr, or nbody"
-        )
+        raise ValueError("model.dynamics.type must be one of: " "cr3bp, two_body, eppr, or nbody")
     segments = document.get("segments")
     if not isinstance(segments, list) or not segments:
         raise ValueError("Trajectory document requires a non-empty segments list")
@@ -216,10 +195,7 @@ def validate_trajectory(document: Any) -> dict:
         for field in ("time", "position", "velocity", "mass"):
             value = continuity.get(field, "continuous")
             if value not in CONTINUITY_VALUES:
-                raise ValueError(
-                    f"{name}.continuity_to_next.{field} must be one of "
-                    f"{sorted(CONTINUITY_VALUES)}"
-                )
+                raise ValueError(f"{name}.continuity_to_next.{field} must be one of " f"{sorted(CONTINUITY_VALUES)}")
         normalized_segments.append({
             **segment,
             "id": segment_id,
@@ -361,9 +337,7 @@ def write_document(path, document) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() in {".yaml", ".yml"}:
         if yaml is None:
-            raise ValueError(
-                "YAML trajectories require PyYAML; install it with `pip install pyyaml`"
-            )
+            raise ValueError("YAML trajectories require PyYAML; install it with `pip install pyyaml`")
         path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     else:
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")

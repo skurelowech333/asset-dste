@@ -17,33 +17,24 @@ def read_xy(path, samples):
     with path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     time = np.array([float(row["t_nd"]) for row in rows])
-    values = np.array([
-        [float(row["x_nd"]), float(row["y_nd"])] for row in rows
-    ])
+    values = np.array([[float(row["x_nd"]), float(row["y_nd"])] for row in rows])
     if samples <= len(rows):
         return values
     from scipy.interpolate import CubicSpline
     dense_time = np.linspace(time[0], time[-1], samples)
-    return np.column_stack([
-        CubicSpline(time, values[:, index])(dense_time)
-        for index in range(values.shape[1])
-    ])
+    return np.column_stack([CubicSpline(time, values[:, index])(dense_time) for index in range(values.shape[1])])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dste", type=Path)
     parser.add_argument("sweep", type=Path)
-    parser.add_argument("--output", type=Path,
-                        default=Path("converged_terminal_sweep.png"))
-    parser.add_argument("--samples", type=int, default=2000,
-                        help="samples used to render each ASSET trajectory")
+    parser.add_argument("--output", type=Path, default=Path("converged_terminal_sweep.png"))
+    parser.add_argument("--samples", type=int, default=2000, help="samples used to render each ASSET trajectory")
     args = parser.parse_args()
 
     import matplotlib.pyplot as plt
-    summary = json.loads(
-        (args.sweep / "sweep_summary.json").read_text(encoding="utf-8")
-    )
+    summary = json.loads((args.sweep / "sweep_summary.json").read_text(encoding="utf-8"))
     _, dste_rows = read_dste(args.dste)
     dste = np.array([[row[1], row[2]] for row in dste_rows])
     converged = [
@@ -57,8 +48,7 @@ def main():
         linestyle="--", label="DSTE integrated",
     )
     for record in converged:
-        solution = read_xy(args.sweep / record["case"] / "solution.csv",
-                           args.samples)
+        solution = read_xy(args.sweep / record["case"] / "solution.csv", args.samples)
         axis.plot(
             solution[:, 0], solution[:, 1],
             color="#ff6b57", linewidth=1.2, alpha=0.65,
@@ -78,10 +68,8 @@ def main():
 
     legend = axis.legend(
         handles=[
-            plt.Line2D([0], [0], color="#71b7ff", linestyle="--",
-                       linewidth=3, label="DSTE reference"),
-            plt.Line2D([0], [0], color="#ff6b57", linewidth=2,
-                       label="ASSET solutions"),
+            plt.Line2D([0], [0], color="#71b7ff", linestyle="--", linewidth=3, label="DSTE reference"),
+            plt.Line2D([0], [0], color="#ff6b57", linewidth=2, label="ASSET solutions"),
         ],
         loc="upper right", facecolor="#171d26",
         edgecolor="#52606d", framealpha=0.95,

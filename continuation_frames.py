@@ -50,9 +50,7 @@ class ModelFrameAdapter(ContinuationFrameAdapter):
     ):
         from ephemeris_models import make_scaled_ode
 
-        return make_scaled_ode(
-            ast, ideal_eom, full_eom, perturbation_scale
-        )
+        return make_scaled_ode(ast, ideal_eom, full_eom, perturbation_scale)
 
     def seed_to_frame(self, rows):
         return rows
@@ -69,6 +67,4 @@ def validate_frame_adapter(adapter: ContinuationFrameAdapter) -> None:
     )
     missing = [name for name in required if not callable(getattr(adapter, name, None))]
     if missing:
-        raise ContinuationFrameError(
-            f"frame adapter {adapter!r} is missing: {', '.join(missing)}"
-        )
+        raise ContinuationFrameError(f"frame adapter {adapter!r} is missing: {', '.join(missing)}")

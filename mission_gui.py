@@ -38,8 +38,7 @@ class MissionGui:
                         font=("Segoe UI", 10))
         style.configure("Title.TLabel", background=self.colors["black"], foreground="white",
                         font=("Segoe UI", 21, "bold"))
-        style.configure("Subtitle.TLabel", background=self.colors["black"], foreground="#DDDDDD",
-                        font=("Segoe UI", 10))
+        style.configure("Subtitle.TLabel", background=self.colors["black"], foreground="#DDDDDD", font=("Segoe UI", 10))
         self.dste_path = tk.StringVar()
         self.mission_path = tk.StringVar()
         self.output_dir = tk.StringVar(value=str(Path.cwd() / "runs" / "gui_run"))
@@ -53,8 +52,7 @@ class MissionGui:
         header.pack(fill="x", pady=(0, 18))
         header.pack_propagate(False)
         tk.Frame(header, bg=self.colors["crimson"], width=8).pack(side="left", fill="y")
-        tk.Label(header, text="DSTE  →  ASSET", bg=self.colors["black"], fg="white",
-                 font=("Segoe UI", 22, "bold")).pack(anchor="w", padx=24, pady=(20, 0))
+        tk.Label(header, text="DSTE  →  ASSET", bg=self.colors["black"], fg="white", font=("Segoe UI", 22, "bold")).pack(anchor="w", padx=24, pady=(20, 0))
         tk.Label(header, text="Mission handoff and optimization workspace",
                  bg=self.colors["black"], fg="#DDDDDD", font=("Segoe UI", 10)).pack(
                      anchor="w", padx=26, pady=(2, 0))
@@ -76,8 +74,7 @@ class MissionGui:
         status_card = ttk.Frame(frame, padding=14, style="Card.TFrame")
         status_card.pack(fill="both", expand=True)
         ttk.Label(status_card, text="Run status", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(status_card, textvariable=self.status, style="Status.TLabel",
-                  wraplength=820).pack(anchor="w", pady=(5, 8))
+        ttk.Label(status_card, textvariable=self.status, style="Status.TLabel", wraplength=820).pack(anchor="w", pady=(5, 8))
         self.log = tk.Text(status_card, height=8, state="disabled", relief="flat",
                            bg="#FAFAFA", fg=self.colors["black"], font=("Consolas", 9),
                            padx=10, pady=8)
@@ -87,9 +84,7 @@ class MissionGui:
         row = ttk.Frame(parent, style="Card.TFrame")
         row.pack(fill="x", pady=5)
         ttk.Label(row, text=label, width=18, style="Field.TLabel").pack(side="left")
-        ttk.Entry(row, textvariable=variable, font=("Segoe UI", 10)).pack(
-            side="left", fill="x", expand=True, ipady=4
-        )
+        ttk.Entry(row, textvariable=variable, font=("Segoe UI", 10)).pack(side="left", fill="x", expand=True, ipady=4)
         self._button(row, "Browse", callback, self.colors["black"]).pack(side="left", padx=(8, 0))
 
     def _button(self, parent, text, command, color):

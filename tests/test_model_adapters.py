@@ -25,9 +25,7 @@ class ModelAdapterTests(unittest.TestCase):
 
     def test_dste_terminal_target_is_model_independent(self):
         rows = [[0.0, 1, 2, 3, 4, 5, 6], [1.0, 7, 8, 9, 10, 11, 12]]
-        target = get_model_adapter("eppr").resolve_target_state(
-            "dste-terminal", rows, {}
-        )
+        target = get_model_adapter("eppr").resolve_target_state("dste-terminal", rows, {})
         self.assertEqual(target, [7, 8, 9, 10, 11, 12])
 
     def test_adapter_diagnostics_identify_native_frame(self):

@@ -32,9 +32,7 @@ class TrajectorySchemaTests(unittest.TestCase):
             "GM1": "398600.4418", "GM2": "4902.801",
             "lstar": "384400", "regime": "P2;type=CR3BP",
         }, ROWS))
-        documentation = (ROOT / "docs" / "TRAJECTORY_INTERCHANGE_V1.md").read_text(
-            encoding="utf-8"
-        )
+        documentation = (ROOT / "docs" / "TRAJECTORY_INTERCHANGE_V1.md").read_text(encoding="utf-8")
         example = documentation.split("```yaml", 1)[1].split("```", 1)[0]
         document = yaml.safe_load(example)
         self.assert_schema_valid(document)

@@ -26,8 +26,7 @@ class SeedInputTests(unittest.TestCase):
             path = Path(directory) / "seed.csv"
             with path.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
-                writer.writerow(["t_nd", "x_nd", "y_nd", "z_nd",
-                                 "vx_nd", "vy_nd", "vz_nd"])
+                writer.writerow(["t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd"])
                 writer.writerows(self.ROWS)
             metadata, rows = read_seed_csv(path)
         self.assertEqual(metadata, {})
@@ -49,8 +48,7 @@ class SeedInputTests(unittest.TestCase):
     def test_json_seed_reader_rejects_nonmonotonic_time(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "seed.json"
-            path.write_text(json.dumps({"trajectory": [self.ROWS[1], self.ROWS[0]]}),
-                            encoding="utf-8")
+            path.write_text(json.dumps({"trajectory": [self.ROWS[1], self.ROWS[0]]}), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "strictly increasing"):
                 read_seed_json(path)
 

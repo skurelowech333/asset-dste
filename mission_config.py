@@ -21,6 +21,21 @@ SUPPORTED_TARGETS = {
     "none", "dste-terminal", "lunar-circular-orbit", "user-state",
     "circular-orbit"
 }
+OBJECTIVE_ARGS = {
+    "control_effort": ("control_effort_weight", 1.0),
+    "seed_deviation": ("seed_tracking_weight", 0.0),
+    "seed_tracking": ("seed_tracking_weight", 0.0),
+    "time": ("time_objective_weight", 0.0),
+    "time_of_flight": ("time_objective_weight", 0.0),
+    "fuel": ("fuel_objective_weight", 0.0),
+    "control_norm": ("fuel_objective_weight", 0.0),
+}
+
+
+def _require_state_list(value, field):
+    if not isinstance(value, list) or len(value) != 6:
+        raise ValueError(f"{field} must contain six state values")
+    return value
 
 
 def load_mission(path: Path) -> dict:
@@ -28,9 +43,7 @@ def load_mission(path: Path) -> dict:
         text = path.read_text(encoding="utf-8")
         if path.suffix.lower() in {".yaml", ".yml"}:
             if yaml is None:
-                raise ValueError(
-                    "YAML missions require PyYAML; install it with `pip install pyyaml`"
-                )
+                raise ValueError("YAML missions require PyYAML; install it with `pip install pyyaml`")
             mission = yaml.safe_load(text)
         else:
             mission = json.loads(text)
@@ -46,9 +59,7 @@ def write_mission(path: Path, mission: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() in {".yaml", ".yml"}:
         if yaml is None:
-            raise ValueError(
-                "YAML missions require PyYAML; install it with `pip install pyyaml`"
-            )
+            raise ValueError("YAML missions require PyYAML; install it with `pip install pyyaml`")
         path.write_text(
             yaml.safe_dump(mission, sort_keys=False, default_flow_style=False),
             encoding="utf-8",
@@ -90,10 +101,7 @@ def validate_mission(mission: dict) -> None:
     target = mission.get("target", {})
     target_type = target.get("type", "none") if isinstance(target, dict) else None
     if target_type not in SUPPORTED_TARGETS:
-        raise ValueError(
-            f"Unsupported target {target_type!r}; supported targets: "
-            f"{', '.join(sorted(SUPPORTED_TARGETS))}"
-        )
+        raise ValueError(f"Unsupported target {target_type!r}; supported targets: " f"{', '.join(sorted(SUPPORTED_TARGETS))}")
     if target_type == "user-state":
         state = target.get("options", {}).get("state")
         if not isinstance(state, list) or len(state) != 6:
@@ -112,9 +120,7 @@ def validate_mission(mission: dict) -> None:
         if not isinstance(constraint, dict) or constraint.get("type") not in {
             "state_box", "control_box"
         }:
-            raise ValueError(
-                "path constraints must use type state_box or control_box"
-            )
+            raise ValueError("path constraints must use type state_box or control_box")
         if not isinstance(constraint.get("indices"), list):
             raise ValueError("path constraints require an indices list")
         if len(constraint.get("lower", [])) != len(constraint["indices"]):
@@ -123,22 +129,15 @@ def validate_mission(mission: dict) -> None:
             raise ValueError("path constraint upper bound length must match indices")
     for phase in phases:
         for boundary_name in ("initial_state", "final_state"):
-            boundary = phase.get(boundary_name)
-            if boundary is not None and (
-                not isinstance(boundary, list) or len(boundary) != 6
-            ):
-                raise ValueError(f"{boundary_name} must contain six state values")
+            if phase.get(boundary_name) is not None:
+                _require_state_list(phase[boundary_name], boundary_name)
     dynamics = mission.get("continuation", {}).get("dynamics", {})
     if dynamics:
         if dynamics.get("parameter") != "perturbation_scale":
-            raise ValueError(
-                "continuation.dynamics.parameter must be perturbation_scale"
-            )
+            raise ValueError("continuation.dynamics.parameter must be perturbation_scale")
         values = dynamics.get("values")
         if not isinstance(values, list) or len(values) < 2:
-            raise ValueError(
-                "continuation.dynamics.values requires at least two values"
-            )
+            raise ValueError("continuation.dynamics.values requires at least two values")
         values = [float(value) for value in values]
         if (
             values[0] != 0.0
@@ -146,16 +145,11 @@ def validate_mission(mission: dict) -> None:
             or any(value < 0.0 or value > 1.0 for value in values)
             or any(left >= right for left, right in zip(values, values[1:]))
         ):
-            raise ValueError(
-                "dynamics continuation values must increase from 0.0 to 1.0"
-            )
+            raise ValueError("dynamics continuation values must increase from 0.0 to 1.0")
         if dynamics.get("on_failure", "stop") not in {
             "stop", "raise", "retry_with_smaller_step"
         }:
-            raise ValueError(
-                "continuation.dynamics.on_failure must be stop, raise, "
-                "or retry_with_smaller_step"
-            )
+            raise ValueError("continuation.dynamics.on_failure must be stop, raise, " "or retry_with_smaller_step")
         if float(dynamics.get("min_step", 1.0e-3)) <= 0.0:
             raise ValueError("continuation.dynamics.min_step must be positive")
         if int(dynamics.get("max_retries", 8)) < 1:
@@ -201,12 +195,8 @@ def apply_cli_defaults(args, mission: dict):
     if "orbit_altitude_km" in target_options:
         args.orbit_altitude_km = float(target_options["orbit_altitude_km"])
     for term in mission.get("objective", {}).get("terms", []):
-        if term.get("type") == "control_effort":
-            args.control_effort_weight = float(term.get("weight", 1.0))
-        if term.get("type") in {"seed_deviation", "seed_tracking"}:
-            args.seed_tracking_weight = float(term.get("weight", 0.0))
-        if term.get("type") in {"time", "time_of_flight"}:
-            args.time_objective_weight = float(term.get("weight", 0.0))
-        if term.get("type") in {"fuel", "control_norm"}:
-            args.fuel_objective_weight = float(term.get("weight", 0.0))
+        mapping = OBJECTIVE_ARGS.get(term.get("type"))
+        if mapping:
+            attr, default = mapping
+            setattr(args, attr, float(term.get("weight", default)))
     return args

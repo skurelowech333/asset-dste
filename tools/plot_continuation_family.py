@@ -39,9 +39,7 @@ def plot_family(run_dir: Path, output: Path, frame: str = "eppr", include_seed: 
     stage_files = sorted(
         [path for path in run_dir.glob(pattern)
          if not path.name.endswith("_cr3bp.csv")],
-        key=lambda path: float(
-            path.stem.replace("continuation_scale_", "").replace("_cr3bp", "")
-        ),
+        key=lambda path: float(path.stem.replace("continuation_scale_", "").replace("_cr3bp", "")),
     )
     if not stage_files:
         raise FileNotFoundError(f"No continuation stage files in {run_dir}")

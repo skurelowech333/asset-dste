@@ -82,10 +82,7 @@ def make_cr3bp_frame_scaled_ode(
             eppr_v = eppr_state.segment3(3)
             ideal_eppr = ideal_eom(eppr_r, eppr_v, t)
             full_eppr = full_eom(eppr_r, eppr_v, t)
-            delta_eppr = vf.stack(*[
-                full_eppr[index + 3] - ideal_eppr[index + 3]
-                for index in range(3)
-            ])
+            delta_eppr = vf.stack(*[full_eppr[index + 3] - ideal_eppr[index + 3] for index in range(3)])
 
             # The EPPR frame is a time-varying, normalized rotating frame.
             # The perturbation difference is linear under the inverse frame
@@ -131,9 +128,7 @@ def _options(model):
         required = required + ("P2_name", "P2_mu_km3_s2")
         missing = [name for name in required if name not in options]
     if missing:
-        raise ValueError(
-            f"{model['type']} model is missing options: {', '.join(missing)}"
-        )
+        raise ValueError(f"{model['type']} model is missing options: {', '.join(missing)}")
     if float(options["epoch_jdf"]) <= float(options["epoch_jd0"]):
         raise ValueError("epoch_jdf must be greater than epoch_jd0")
     if int(options.get("ephemeris_samples", 3000)) < 2:
@@ -164,9 +159,7 @@ def build_ephemeris_ode(ast, model, perturbation_scale=1.0):
         from asset_asrl.Astro.Extensions.EPPRFrame import EPPRFrame
         from asset_asrl.Astro.Extensions.NBodyFrame import NBodyFrame
     except ImportError as exc:
-        raise RuntimeError(
-            "EPPR/N-body models require ASSET Astro extensions and SPICE"
-        ) from exc
+        raise RuntimeError("EPPR/N-body models require ASSET Astro extensions and SPICE") from exc
 
     lstar = float(options["lstar_km"]) * 1.0e3
     p1_mu = float(options["P1_mu_km3_s2"]) * 1.0e9
@@ -191,9 +184,7 @@ def build_ephemeris_ode(ast, model, perturbation_scale=1.0):
             # EPPRFrame expects this attribute when a restricted body list is
             # passed to EPPREOMs.
             frame.ActiveAltBodies = alt_bodies
-        ideal_eom = lambda r, v, t: frame.CR3BPEOMs(
-            r, v, otherAccs=[], otherEOMs=[]
-        )
+        ideal_eom = lambda r, v, t: frame.CR3BPEOMs(r, v, otherAccs=[], otherEOMs=[])
         full_eom = lambda r, v, t: frame.EPPREOMs(
             r, v, t,
             ActiveAltBodies=active_bodies,
@@ -210,9 +201,7 @@ def build_ephemeris_ode(ast, model, perturbation_scale=1.0):
         if not isinstance(alt_bodies, list):
             raise ValueError("alternate_bodies must be a list")
         frame.AddSpiceBodies(alt_bodies, N=samples)
-        ideal_eom = lambda r, v, t: frame.TwoBodyEOMs(
-            r, v, otherAccs=[], otherEOMs=[]
-        )
+        ideal_eom = lambda r, v, t: frame.TwoBodyEOMs(r, v, otherAccs=[], otherEOMs=[])
         full_eom = lambda r, v, t: frame.NBodyEOMs(
             r, v, t,
             otherAccs=[], otherEOMs=[],
@@ -222,9 +211,7 @@ def build_ephemeris_ode(ast, model, perturbation_scale=1.0):
         )
         model_tstar = frame.tstar
 
-    return make_scaled_ode(
-        ast, ideal_eom, full_eom, perturbation_scale
-    ), lstar, model_tstar, frame
+    return make_scaled_ode(ast, ideal_eom, full_eom, perturbation_scale), lstar, model_tstar, frame
 
 
 def convert_cr3bp_seed_to_eppr(frame, rows):
@@ -286,9 +273,7 @@ def convert_eppr_trajectory_to_cr3bp(frame, rows):
     """Map EPPR-frame rows back to the original CR3BP rotating frame."""
     import numpy as np
 
-    inertial = frame.EPPR_to_NDInertial([
-        np.asarray([*row[1:7], row[0]], dtype=float) for row in rows
-    ])
+    inertial = frame.EPPR_to_NDInertial([np.asarray([*row[1:7], row[0]], dtype=float) for row in rows])
     converted = []
     for point in inertial:
         t = point[6]

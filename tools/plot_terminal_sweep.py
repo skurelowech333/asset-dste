@@ -23,15 +23,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dste", type=Path)
     parser.add_argument("sweep", type=Path)
-    parser.add_argument("--output", type=Path,
-                        default=Path("terminal_sweep_trajectories.png"))
+    parser.add_argument("--output", type=Path, default=Path("terminal_sweep_trajectories.png"))
     args = parser.parse_args()
 
     import matplotlib.pyplot as plt
 
-    summary = json.loads(
-        (args.sweep / "sweep_summary.json").read_text(encoding="utf-8")
-    )
+    summary = json.loads((args.sweep / "sweep_summary.json").read_text(encoding="utf-8"))
     _, dste_rows = read_dste(args.dste)
     dste = np.array([[row[1], row[2]] for row in dste_rows])
     fig, axes = plt.subplots(5, 5, figsize=(15, 14), sharex=True, sharey=True)
@@ -40,14 +37,11 @@ def main():
         axis.set_facecolor("#0d1117")
         case_dir = args.sweep / record["case"]
         solution = read_solution(case_dir / "solution.csv")
-        axis.plot(dste[:, 0], dste[:, 1], "--", color="#71b7ff",
-                  linewidth=0.9)
+        axis.plot(dste[:, 0], dste[:, 1], "--", color="#71b7ff", linewidth=0.9)
         color = "#ff6b57" if record.get("status") == "terminal_target_met" else "#e6c65c"
         axis.plot(solution[:, 0], solution[:, 1], color=color, linewidth=1.1)
-        axis.plot([dste[-1, 0]], [dste[-1, 1]], "X", color="#71b7ff",
-                  markersize=3)
-        axis.plot([solution[-1, 0]], [solution[-1, 1]], "o", color=color,
-                  markersize=3)
+        axis.plot([dste[-1, 0]], [dste[-1, 1]], "X", color="#71b7ff", markersize=3)
+        axis.plot([solution[-1, 0]], [solution[-1, 1]], "o", color=color, markersize=3)
         residual = record.get("terminal_target_residual_nd")
         title = (
             f"w={record['seed_tracking_weight']:g}, "

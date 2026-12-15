@@ -40,9 +40,7 @@ class ContinuationEngine:
         if not self.values:
             raise ValueError("continuation schedule must contain at least one value")
         if on_failure not in {"stop", "raise", "retry_with_smaller_step"}:
-            raise ValueError(
-                "on_failure must be stop, raise, or retry_with_smaller_step"
-            )
+            raise ValueError("on_failure must be stop, raise, or retry_with_smaller_step")
         if min_step <= 0.0 or max_retries < 1:
             raise ValueError("min_step must be positive and max_retries >= 1")
         self.on_failure = on_failure
@@ -77,9 +75,7 @@ class ContinuationEngine:
                 continue
             stages.append(stage)
             if self.on_failure == "raise":
-                raise ContinuationError(
-                    f"continuation failed at parameter {value:g}"
-                )
+                raise ContinuationError(f"continuation failed at parameter {value:g}")
             if self.on_failure == "retry_with_smaller_step":
                 count = retries.get(value, 0)
                 lower = 0.0 if previous_value is None else previous_value

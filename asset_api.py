@@ -7,7 +7,7 @@ conventional runnable Python script for advanced work.
 
 from __future__ import annotations
 
-import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -109,9 +109,7 @@ class Mission:
     def set_control_limit(self, acceleration_m_s2: float) -> "Mission":
         if acceleration_m_s2 <= 0:
             raise ValueError("control limit must be positive")
-        self.specification.setdefault("constraints", {}).setdefault(
-            "control_bounds", {}
-        )["component_max_m_s2"] = float(acceleration_m_s2)
+        self.specification.setdefault("constraints", {}).setdefault("control_bounds", {})["component_max_m_s2"] = float(acceleration_m_s2)
         return self
 
     def add_objective(self, name: str, weight: float = 1.0) -> "Mission":
@@ -213,4 +211,4 @@ class Mission:
         return path
 
     def to_dict(self) -> dict[str, Any]:
-        return json.loads(json.dumps(self.specification))
+        return deepcopy(self.specification)

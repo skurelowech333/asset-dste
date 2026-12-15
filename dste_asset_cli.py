@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import bisect
 import csv
 import json
 import math
@@ -84,12 +83,8 @@ def read_seed_csv(path: Path):
         required = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
         if not reader.fieldnames or any(name not in reader.fieldnames for name in required):
             raise ValueError(f"Seed CSV must include columns: {', '.join(required)}")
-        rows = [
-            [float(row[name]) for name in required]
-            for row in reader
-        ]
-    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
-        raise ValueError("Seed CSV time must be strictly increasing")
+        rows = [[float(row[name]) for name in required] for row in reader]
+    validate_seed_rows(rows, "CSV")
     return {}, rows
 
 
@@ -101,17 +96,16 @@ def read_seed_json(path: Path):
         data = data["trajectory"]
     if not isinstance(data, list):
         raise ValueError("Seed JSON must contain a trajectory list")
+    names = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
     rows = []
     for item in data:
         if isinstance(item, dict):
-            names = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
             rows.append([float(item[name]) for name in names])
         elif isinstance(item, list) and len(item) == 7:
             rows.append([float(value) for value in item])
         else:
             raise ValueError("Each JSON seed row must contain seven values")
-    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
-        raise ValueError("Seed JSON time must be strictly increasing")
+    validate_seed_rows(rows, "JSON")
     return {}, rows
 
 
@@ -130,6 +124,12 @@ def read_seed(path: Path, mission=None):
     if seed_format in {"json", "native_json"} or path.suffix.lower() == ".json":
         return read_seed_json(path)
     return read_dste(path)
+
+
+def validate_seed_rows(rows, source):
+    """Validate shared seed-row requirements."""
+    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
+        raise ValueError(f"Seed {source} time must be strictly increasing")
 
 
 def seed_summary(metadata, rows):
@@ -271,9 +271,7 @@ def solve_command(args):
         "time_span_nd": [rows[0][0], rows[-1][0]],
         "state_min_nd": [min(row[index] for row in rows) for index in range(1, 7)],
         "state_max_nd": [max(row[index] for row in rows) for index in range(1, 7)],
-        "recommended_position_bound_nd": max(
-            max(abs(row[index]) for row in rows) for index in range(1, 4)
-        ) * 1.1,
+        "recommended_position_bound_nd": max(max(abs(row[index]) for row in rows) for index in range(1, 4)) * 1.1,
         "dry_run": args.dry_run,
     }
     summary["position_bound_source"] = "trajectory_samples"
@@ -476,24 +474,18 @@ def plot_comparison(args):
     mission = load_mission(args.mission) if args.mission else None
     dste_metadata, dste_rows = read_seed(args.dste, mission)
     frame_label = "DSTE seed"
-    ephemeris_plot = bool(
-        mission and mission.get("model", {}).get("type") in {"eppr", "nbody"}
-    )
+    ephemeris_plot = bool(mission and mission.get("model", {}).get("type") in {"eppr", "nbody"})
     if ephemeris_plot:
         model_seed = args.asset.parent / "seed_model_frame.csv"
         if not model_seed.is_file():
-            raise ValueError(
-                f"Missing model-frame seed for ephemeris plot: {model_seed}"
-            )
+            raise ValueError(f"Missing model-frame seed for ephemeris plot: {model_seed}")
         _, dste_rows = read_asset_csv(model_seed)
         frame_label = "DSTE seed (model frame)"
     asset_columns, asset_rows = read_asset_csv(args.asset)
     plotted_asset_rows = asset_rows
     if args.smooth_samples > len(asset_rows):
         try:
-            plotted_asset_rows = resample_asset_history(
-                asset_columns, asset_rows, args.smooth_samples
-            )
+            plotted_asset_rows = resample_asset_history(asset_columns, asset_rows, args.smooth_samples)
         except ImportError:
             print("SciPy unavailable; plotting raw ASSET nodes", file=sys.stderr)
     output_dir = args.output_dir
@@ -668,9 +660,7 @@ def optimize(args):
             perturbation_scale=getattr(args, "perturbation_scale", 1.0),
         )
     else:
-        ode = model_adapter.build_controlled_ode(
-            ast, model, metadata=metadata
-        ) if args.target in (
+        ode = model_adapter.build_controlled_ode(ast, model, metadata=metadata) if args.target in (
             "lunar-circular-orbit", "dste-terminal", "user-state",
             "circular-orbit",
         ) else CR3BP(gm1, gm2, lstar)
@@ -678,9 +668,7 @@ def optimize(args):
 
     rows_for_model = rows
     if ephemeris_model:
-        rows_for_model = model_adapter.prepare_seed(
-            rows, model, model.get("seed_frame", "cr3bp"), ephemeris_frame
-        )
+        rows_for_model = model_adapter.prepare_seed(rows, model, model.get("seed_frame", "cr3bp"), ephemeris_frame)
     target_state = None
     if args.target == "user-state":
         if not mission:
@@ -690,9 +678,7 @@ def optimize(args):
         ]
     if args.target in ("lunar-circular-orbit", "dste-terminal", "user-state", "circular-orbit"):
         if model["type"] == "earth_moon_cr3bp":
-            ode = model_adapter.build_controlled_ode(
-                ast, model, metadata=metadata
-            )
+            ode = model_adapter.build_controlled_ode(ast, model, metadata=metadata)
         if target_state is None:
             target_options = (
                 mission.get("target", {}).get("options", {})
@@ -749,10 +735,7 @@ def optimize(args):
             if args.time_objective_weight:
                 phase.addDeltaTimeObjective(args.time_objective_weight)
             if args.fuel_objective_weight:
-                phase.addIntegralObjective(
-                    args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12),
-                    [7, 8, 9]
-                )
+                phase.addIntegralObjective(args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12), [7, 8, 9])
             if args.seed_tracking_weight > 0:
                 add_reference_tracking_objective(
                     phase,
@@ -809,10 +792,7 @@ def optimize(args):
             if args.time_objective_weight:
                 phase.addDeltaTimeObjective(args.time_objective_weight)
             if args.fuel_objective_weight:
-                phase.addIntegralObjective(
-                    args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12),
-                    [7, 8, 9]
-                )
+                phase.addIntegralObjective(args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12), [7, 8, 9])
             if args.seed_tracking_weight > 0:
                 add_reference_tracking_objective(
                     phase,
@@ -857,9 +837,7 @@ def optimize(args):
         and dynamics_scales != [1.0]
         and model["type"] != "earth_moon_cr3bp"
     ):
-        raise ValueError(
-            "pure continuation is supported for earth_moon_cr3bp, eppr, and nbody"
-        )
+        raise ValueError("pure continuation is supported for earth_moon_cr3bp, eppr, and nbody")
     if ephemeris_model or dynamics_scales != [1.0]:
         stage_targets = [target_state] * len(dynamics_scales)
     if args.target == "lunar-circular-orbit" and args.stages > 1:
@@ -956,9 +934,7 @@ def optimize(args):
     out_rows = trajectory_csv_rows(solution)
     write_csv(args.output, out_rows)
     if ephemeris_model:
-        write_csv(args.output.parent / "seed_model_frame.csv", [
-            [row[0], *row[1:7]] for row in rows_for_model
-        ])
+        write_csv(args.output.parent / "seed_model_frame.csv", [[row[0], *row[1:7]] for row in rows_for_model])
     terminal_delta = [solution[-1][i] - seed_guess[-1][i] for i in range(6)]
     metrics = trajectory_metrics(solution, rows_for_model, lstar, tstar)
     max_path_delta = metrics["max_state_delta_from_DSTE_seed_nd"]
@@ -972,13 +948,8 @@ def optimize(args):
         and solver_status["converged"]
         if has_controls else solver_status["converged"]
     )
-    max_abs_position = float(max(
-        abs(point[index]) for point in solution for index in range(3)
-    ))
-    position_bound_active = bool(
-        has_controls
-        and max_abs_position >= position_bound_used - max(args.tolerance * 10.0, 1.0e-8)
-    )
+    max_abs_position = float(max(abs(point[index]) for point in solution for index in range(3)))
+    position_bound_active = bool(has_controls and max_abs_position >= position_bound_used - max(args.tolerance * 10.0, 1.0e-8))
     report = {
         "input": str(args.input), "output": str(args.output),
         "model": model,
@@ -1085,9 +1056,7 @@ def main(argv=None):
     p_plot_trajectory.add_argument("input", type=Path)
     p_plot_trajectory.add_argument("--output-dir", type=Path, default=Path("plots"))
     p_plot_trajectory.set_defaults(func=plot_trajectory_command)
-    p_mission = sub.add_parser(
-        "validate-mission", help="validate a generic mission specification"
-    )
+    p_mission = sub.add_parser("validate-mission", help="validate a generic mission specification")
     p_mission.add_argument("input", type=Path)
     p_mission.set_defaults(func=validate_mission_command)
     p_trajectory = sub.add_parser(
@@ -1096,22 +1065,16 @@ def main(argv=None):
     )
     p_trajectory.add_argument("input", type=Path)
     p_trajectory.set_defaults(func=validate_trajectory_command)
-    p_solve = sub.add_parser(
-        "solve", help="solve a mission JSON using its configured seed path"
-    )
+    p_solve = sub.add_parser("solve", help="solve a mission JSON using its configured seed path")
     p_solve.add_argument("mission", type=Path)
-    p_solve.add_argument("--dry-run", action="store_true",
-                         help="validate the seed and print the resolved formulation")
-    p_solve.add_argument("--output", type=Path,
-                         help="run directory (default: <mission>_run)")
+    p_solve.add_argument("--dry-run", action="store_true", help="validate the seed and print the resolved formulation")
+    p_solve.add_argument("--output", type=Path, help="run directory (default: <mission>_run)")
     p_solve.set_defaults(func=solve_command)
     p_init = sub.add_parser("init-mission", help="write a starter mission JSON")
     p_init.add_argument("--model", choices=("cr3bp", "two-body"), default="cr3bp")
     p_init.add_argument("--output", type=Path, default=Path("mission.json"))
     p_init.set_defaults(func=init_mission_command)
-    p_from_dste = sub.add_parser(
-        "init-from-dste", help="create a starter mission from a DSTE export"
-    )
+    p_from_dste = sub.add_parser("init-from-dste", help="create a starter mission from a DSTE export")
     p_from_dste.add_argument("input", type=Path)
     p_from_dste.add_argument("--output", type=Path, default=Path("mission_from_dste.json"))
     p_from_dste.add_argument("--segments", type=int, default=100)
