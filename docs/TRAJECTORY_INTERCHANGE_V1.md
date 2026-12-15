@@ -121,9 +121,11 @@ currently represent the capability.
 | Mass | Not supported | Mass units and continuity declarations may be present, but mass states and mass dynamics are not implemented by the CR3BP adapter. |
 | Epoch-based time conversion | Not supported | UTC, TDB, and ET are not converted into model time. |
 
-The Python reader performs its own validation and does not automatically run
-the formal JSON Schema validator. Preservation in the interchange document is
-not the same as propagation into the solver: normalization returns metadata
+The Python reader runs formal JSON Schema validation for complete v1 JSON/YAML
+documents before semantic validation and solver-row normalization. Legacy
+versioned documents that predate the expanded metadata remain on the
+backward-compatible semantic path. Preservation in the interchange document
+is not the same as propagation into the solver: normalization returns metadata
 and flattened sample rows, not the complete model or segment descriptions.
 
 ## Implementation TODOs
@@ -131,7 +133,7 @@ and flattened sample rows, not the complete model or segment descriptions.
 The following work is required before the bridge should claim full support for
 the optional contract fields:
 
-- [ ] Run the formal JSON Schema validator from the CLI and Python API, with
+- [x] Run the formal JSON Schema validator from the CLI and Python API, with
   clear structural versus semantic validation errors.
 - [ ] Add pre-solve unit and reference-frame compatibility checks, including
   explicit dimensional-to-normalized conversion or a clear rejection.
