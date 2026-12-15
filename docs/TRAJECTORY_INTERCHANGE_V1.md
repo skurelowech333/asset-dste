@@ -95,6 +95,37 @@ The current solver accepts a flattened trajectory. Segment boundaries are
 preserved in the interchange document so a future DSTE binding can represent
 discontinuous arcs without changing the file format.
 
+## Bridge Capability Matrix
+
+This is a snapshot of the Python bridge, not a guarantee that every field in
+the interchange contract affects an ASSET solve. **Used** means the bridge
+consumes the field for the stated purpose; **partial** means it is accepted or
+preserved but is not fully applied; **not supported** means the solver cannot
+currently represent the capability.
+
+| Capability | Status | Current behavior and remaining work |
+|---|---|---|
+| `metadata` and `metadata.source` | Partial | Metadata is retained. DSTE-header metadata maps `GM1`, `GM2`, `lstar`, `rP2`, `JC`, and `regime` into the CR3BP path. |
+| `sample.state` and time | Used | Six state values and sample time are validated and converted to rows. Times must increase within and across flattened segments. |
+| `sample.control` | Partial | Three control values are validated and can be written to CSV; embedded-control seeding and frame conversion require additional work. |
+| `control_order` | Used for validation | Must be `["ux", "uy", "uz"]`; it does not by itself enable control propagation to ASSET. |
+| `model.normalization` | Partial | Positive nondimensional scales are validated. DSTE-derived `lstar` is used; supplied `tstar` and `vstar` are not yet authoritative solver inputs. |
+| `model.bodies.primary` and `secondary` | Partial | Names and gravitational parameters are preserved. DSTE gravitational parameters are used for CR3BP normalization; names do not select bodies. |
+| `model.dynamics.type` | Partial | Supported values are validated, but the mission model still selects the ASSET adapter. |
+| `model.epoch` | Partial | Epoch shape is validated and retained, but it is not propagated into ASSET time conversion. |
+| `model.units` | Partial | Unit labels are validated and retained, but no unit conversion or compatibility check is performed. |
+| `model.type` and `model.frame` | Partial | Required by the reader, but mission configuration still controls model and frame behavior. |
+| `bodies.active` and `segment.dynamics` | Not applied | Preserved as document fields but not used to select active bodies or per-segment dynamics. |
+| `continuity_to_next` | Partial | Continuity declarations are validated and retained; actual boundary continuity is not checked or enforced. |
+| Multiple discontinuous segments | Not supported | Segments are flattened into one solver seed; jumps are not modeled as events, burns, or ASSET phase boundaries. |
+| Mass | Not supported | Mass units and continuity declarations may be present, but mass states and mass dynamics are not implemented by the CR3BP adapter. |
+| Epoch-based time conversion | Not supported | UTC, TDB, and ET are not converted into model time. |
+
+The Python reader performs its own validation and does not automatically run
+the formal JSON Schema validator. Preservation in the interchange document is
+not the same as propagation into the solver: normalization returns metadata
+and flattened sample rows, not the complete model or segment descriptions.
+
 ## Implementation TODOs
 
 The following work is required before the bridge should claim full support for
