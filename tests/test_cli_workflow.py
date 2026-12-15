@@ -47,7 +47,7 @@ class CliWorkflowTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(output["seed_samples"], 7752)
         self.assertGreater(output["recommended_position_bound_nd"], 1.0)
-        self.assertIn("dste_metadata", output)
+        self.assertEqual(output["position_bound_source"], "trajectory_samples")
 
     def test_write_csv_adds_control_columns(self):
         rows = [[0.0, 1, 2, 3, 4, 5, 6, 0.1, 0.2, 0.3]]

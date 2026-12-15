@@ -35,6 +35,14 @@ from model_adapters import get_model_adapter
 from provenance import build_manifest, write_manifest
 from analysis.metrics import trajectory_metrics
 from artifact_store import ArtifactStore
+from trajectory_schema import (
+    from_dste,
+    parse_document,
+    to_rows,
+    validate_file,
+    validate_trajectory,
+    write_document,
+)
 
 
 def read_dste(path: Path):
@@ -87,6 +95,8 @@ def read_seed_csv(path: Path):
 
 def read_seed_json(path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and data.get("schema") == "dste-asset-trajectory-v1":
+        return to_rows(validate_trajectory(data))
     if isinstance(data, dict) and "trajectory" in data:
         data = data["trajectory"]
     if not isinstance(data, list):
@@ -105,10 +115,18 @@ def read_seed_json(path: Path):
     return {}, rows
 
 
+def read_seed_yaml(path: Path):
+    """Read the versioned YAML trajectory interchange document."""
+    document = parse_document(path)
+    return to_rows(validate_trajectory(document))
+
+
 def read_seed(path: Path, mission=None):
     seed_format = (mission or {}).get("seed", {}).get("format", "")
     if seed_format in {"csv", "native_csv"} or path.suffix.lower() == ".csv":
         return read_seed_csv(path)
+    if seed_format in {"yaml", "yml"} or path.suffix.lower() in {".yaml", ".yml"}:
+        return read_seed_yaml(path)
     if seed_format in {"json", "native_json"} or path.suffix.lower() == ".json":
         return read_seed_json(path)
     return read_dste(path)
@@ -150,6 +168,68 @@ def inspect(args):
         print(f"Wrote {args.csv}")
 
 
+def convert_dste_command(args):
+    metadata, rows = read_dste(args.input)
+    document = from_dste(
+        metadata,
+        rows,
+        body_names={
+            key: value for key, value in {
+                "primary": args.primary_name,
+                "secondary": args.secondary_name,
+            }.items() if value
+        },
+    )
+    write_document(args.output, document)
+    print(f"Wrote trajectory interchange document: {args.output}")
+
+
+def plot_trajectory_command(args):
+    """Plot any supported seed, including the versioned YAML interchange."""
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise RuntimeError("Plotting requires matplotlib") from exc
+
+    metadata, rows = read_seed(args.input)
+    if len(rows) < 2:
+        raise ValueError("Trajectory must contain at least two samples")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    time = [row[0] for row in rows]
+    xyz = [[row[index] for row in rows] for index in (1, 2, 3)]
+
+    figure = plt.figure(figsize=(13, 5.5), constrained_layout=True)
+    axis_3d = figure.add_subplot(1, 2, 1, projection="3d")
+    axis_3d.plot(*xyz, color="#2166ac", linewidth=1.1)
+    axis_3d.scatter(*[values[0] for values in xyz], color="#2ca25f", s=24)
+    axis_3d.scatter(*[values[-1] for values in xyz], color="#d6604d", s=24)
+    axis_3d.set_xlabel("x")
+    axis_3d.set_ylabel("y")
+    axis_3d.set_zlabel("z")
+    axis_3d.set_title("Trajectory reader output")
+
+    axis_xy = figure.add_subplot(1, 2, 2)
+    axis_xy.plot(xyz[0], xyz[1], color="#2166ac", linewidth=1.1)
+    axis_xy.scatter([xyz[0][0]], [xyz[1][0]], color="#2ca25f", s=24, label="start")
+    axis_xy.scatter([xyz[0][-1]], [xyz[1][-1]], color="#d6604d", s=24, label="end")
+    axis_xy.set_xlabel("x")
+    axis_xy.set_ylabel("y")
+    axis_xy.set_title(f"Planar projection ({len(time)} samples)")
+    axis_xy.axis("equal")
+    axis_xy.grid(alpha=0.25)
+    axis_xy.legend()
+
+    output = args.output_dir / "trajectory_reader_output.png"
+    figure.savefig(output, dpi=180)
+    plt.close(figure)
+    print(json.dumps({
+        "input": str(args.input),
+        "output": str(output),
+        "samples": len(rows),
+        "metadata": metadata,
+    }, indent=2))
+
+
 def validate_mission_command(args):
     mission = load_mission(args.input)
     print(json.dumps({
@@ -159,6 +239,19 @@ def validate_mission_command(args):
         "phases": [phase["name"] for phase in mission["phases"]],
         "target": mission.get("target", {}).get("type", "none"),
         "status": "valid",
+    }, indent=2))
+
+
+def validate_trajectory_command(args):
+    document = validate_file(args.input, formal=True)
+    print(json.dumps({
+        "input": str(args.input),
+        "schema": document["schema"],
+        "model": document["model"]["type"],
+        "segments": len(document["segments"]),
+        "samples": sum(len(segment["samples"]) for segment in document["segments"]),
+        "status": "valid",
+        "validation": ["json-schema-2020-12", "python-semantic"],
     }, indent=2))
 
 
@@ -183,23 +276,7 @@ def solve_command(args):
         ) * 1.1,
         "dry_run": args.dry_run,
     }
-    metadata_path = None
-    configured_metadata = mission.get("seed", {}).get("metadata_path")
-    metadata_candidates = (
-        [Path(configured_metadata)] if configured_metadata else []
-    ) + [
-        seed.with_suffix(".metadata.json"),
-        seed.with_suffix(".handoff.json"),
-        seed.parent / "dste_metadata.json",
-    ]
-    for candidate in metadata_candidates:
-        candidate = candidate if candidate.is_absolute() else args.mission.parent / candidate
-        if candidate.is_file():
-            metadata_path = candidate
-            break
-    # Keep the field stable for machine-readable dry-run consumers even when
-    # the optional sidecar is not present.
-    summary["dste_metadata"] = str(metadata_path) if metadata_path else None
+    summary["position_bound_source"] = "trajectory_samples"
     if args.dry_run:
         print(json.dumps(summary, indent=2))
         return 0
@@ -213,7 +290,7 @@ def solve_command(args):
     result = main([
         "refine", str(seed), "--mission", str(args.mission),
         "--output", str(output),
-    ] + (["--dste-metadata", str(metadata_path)] if metadata_path else []))
+    ])
     print(json.dumps({
         **summary,
         "output_directory": str(output_dir),
@@ -351,22 +428,13 @@ def read_asset_csv(path: Path):
     return reader.fieldnames, rows
 
 
-def read_observed_position_bound(path: Path):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        observed = data["observed_bounds"]
-        values = [
-            abs(float(observed[key]))
-            for key in ("x_nd_min", "x_nd_max", "y_nd_min", "y_nd_max",
-                        "z_nd_min", "z_nd_max")
-        ]
-    except (KeyError, TypeError, ValueError, OSError, json.JSONDecodeError) as exc:
-        raise ValueError(
-            f"Invalid DSTE metadata JSON or observed_bounds: {path}"
-        ) from exc
-    bound = max(values)
+def observed_position_bound_from_rows(rows):
+    """Calculate the observed position envelope directly from trajectory samples."""
+    if not rows:
+        raise ValueError("Cannot calculate a position envelope from an empty trajectory")
+    bound = max(abs(row[index]) for row in rows for index in (1, 2, 3))
     if not math.isfinite(bound) or bound <= 0:
-        raise ValueError(f"DSTE observed position bound must be positive: {path}")
+        raise ValueError("Trajectory observed position bound must be positive")
     return bound
 
 
@@ -405,8 +473,8 @@ def plot_comparison(args):
     except ImportError as exc:
         raise RuntimeError("Plotting requires matplotlib") from exc
 
-    dste_metadata, dste_rows = read_dste(args.dste)
     mission = load_mission(args.mission) if args.mission else None
+    dste_metadata, dste_rows = read_seed(args.dste, mission)
     frame_label = "DSTE seed"
     ephemeris_plot = bool(
         mission and mission.get("model", {}).get("type") in {"eppr", "nbody"}
@@ -462,10 +530,27 @@ def plot_comparison(args):
     plt.close(fig)
 
     if not ephemeris_plot:
-        gm1 = float(dste_metadata["GM1"].split()[0])
-        gm2 = float(dste_metadata["GM2"].split()[0])
+        model = (mission or {}).get("model", {})
+        bodies = model.get("bodies", {})
+        gm1 = dste_metadata.get("GM1")
+        gm2 = dste_metadata.get("GM2")
+        r_p2 = dste_metadata.get("rP2")
+        if gm1 is None:
+            gm1 = bodies.get("primary", {}).get("mu_km3_s2")
+        if gm2 is None:
+            gm2 = bodies.get("secondary", {}).get("mu_km3_s2")
+        source_metadata = dste_metadata.get("source_metadata", {})
+        if r_p2 is None:
+            r_p2 = source_metadata.get("rP2")
+        if gm1 is None or gm2 is None or r_p2 is None:
+            raise ValueError(
+                "Comparison plot requires GM1, GM2, and rP2 metadata "
+                "from a DSTE or versioned trajectory input"
+            )
+        gm1 = float(str(gm1).split()[0])
+        gm2 = float(str(gm2).split()[0])
         moon_x = 1.0 - gm2 / (gm1 + gm2)
-        moon_radius = float(dste_metadata["rP2"].split()[0])
+        moon_radius = float(str(r_p2).split()[0])
         zoom_half_width = max(0.08, 20.0 * moon_radius)
         fig, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
         axis.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label=frame_label)
@@ -529,10 +614,7 @@ def plot_comparison(args):
 def optimize(args):
     mission = load_mission(args.mission) if args.mission else None
     metadata, rows = read_seed(args.input, mission)
-    observed_position_bound = (
-        read_observed_position_bound(args.dste_metadata)
-        if args.dste_metadata else None
-    )
+    observed_position_bound = observed_position_bound_from_rows(rows)
 
     # Support an isolated Windows --target install stored next to this script.
     runtime = Path(__file__).resolve().parent / "asset_asrl_runtime"
@@ -940,7 +1022,7 @@ def optimize(args):
         "position_bound_abs_nd": position_bound_used if has_controls else None,
         "position_bound_initial_nd": initial_position_bound if has_controls else None,
         "position_bound_source": (
-            str(args.dste_metadata) if has_controls and args.dste_metadata else "cli_default"
+            "trajectory_samples" if has_controls else "not_applicable"
         ),
         "position_bound_auto_relaxed": position_bound_used > initial_position_bound if has_controls else False,
         "position_bound_attempts_nd": bounds if has_controls else None,
@@ -987,11 +1069,33 @@ def main(argv=None):
     p_inspect.add_argument("input", type=Path)
     p_inspect.add_argument("--csv", type=Path, help="also export a plain CSV")
     p_inspect.set_defaults(func=inspect)
+    p_convert = sub.add_parser(
+        "convert-dste",
+        help="convert available DSTE trajectory metadata to versioned YAML/JSON",
+    )
+    p_convert.add_argument("input", type=Path)
+    p_convert.add_argument("--output", type=Path, required=True)
+    p_convert.add_argument("--primary-name")
+    p_convert.add_argument("--secondary-name")
+    p_convert.set_defaults(func=convert_dste_command)
+    p_plot_trajectory = sub.add_parser(
+        "plot-trajectory",
+        help="plot any supported trajectory seed, including YAML interchange",
+    )
+    p_plot_trajectory.add_argument("input", type=Path)
+    p_plot_trajectory.add_argument("--output-dir", type=Path, default=Path("plots"))
+    p_plot_trajectory.set_defaults(func=plot_trajectory_command)
     p_mission = sub.add_parser(
         "validate-mission", help="validate a generic mission specification"
     )
     p_mission.add_argument("input", type=Path)
     p_mission.set_defaults(func=validate_mission_command)
+    p_trajectory = sub.add_parser(
+        "validate-trajectory",
+        help="validate a JSON/YAML trajectory with the formal schema",
+    )
+    p_trajectory.add_argument("input", type=Path)
+    p_trajectory.set_defaults(func=validate_trajectory_command)
     p_solve = sub.add_parser(
         "solve", help="solve a mission JSON using its configured seed path"
     )
@@ -1099,11 +1203,6 @@ def main(argv=None):
         type=float,
         default=6.0,
         help="maximum automatic relaxed position bound (default: 6.0)",
-    )
-    p_opt.add_argument(
-        "--dste-metadata",
-        type=Path,
-        help="JSON from DsteMetadataExtractor; use its observed position envelope",
     )
     p_opt.set_defaults(func=optimize)
     args = parser.parse_args(argv)

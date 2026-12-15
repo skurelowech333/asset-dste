@@ -19,23 +19,9 @@ The generator stores the resolved DSTE path in `seed.path`. Move
 `mission_from_dste.yaml` without moving or copying the DSTE export and the
 mission can break, so inspect the generated path before sharing the mission.
 
-If a sidecar matching the seed stem is discovered, the solve uses its observed
-trajectory envelope and tolerances. Discovery order and filenames are
-documented in [DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md).
-
-At present, DSTE does not produce that sidecar natively. This project includes
-a custom `tools/DsteMetadataExtractor.java` parser that creates the bridge file:
-
-```powershell
-javac .\tools\DsteMetadataExtractor.java
-java -cp .\tools DsteMetadataExtractor `
-  .\examples/dste_lunar_transfer.dste.txt `
-  ".\2026 DSTE Download\dste\missionplans\patchpointsconfigfile.json" `
-  .\dste_metadata.json
-```
-
-The resulting `dste_metadata.json` is project-generated metadata derived from
-the DSTE trajectory and configuration file. It is not a native DSTE export.
+The powered solver derives its position bound from the seed trajectory
+samples. See [DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md) for
+the input requirements and bound behavior.
 
 For standalone diagnostics, the inspection command remains available:
 
