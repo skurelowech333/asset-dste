@@ -12,10 +12,27 @@ schema: dste-asset-trajectory-v1
 model:
   type: earth_moon_cr3bp
   frame: CR3BP rotating
+  epoch:
+    value: null
+    scale: relative
   units:
     time: nondimensional
     position: nondimensional
     velocity: nondimensional
+  normalization:
+    type: nondimensional
+    lstar: 384400.0
+    tstar: 375190.0
+    vstar: 1.0245
+  bodies:
+    primary:
+      name: Earth
+      mu_km3_s2: 398600.4418
+    secondary:
+      name: Moon
+      mu_km3_s2: 4902.801
+  dynamics:
+    type: cr3bp
 metadata:
   source: DSTE
 segments:
@@ -28,11 +45,48 @@ segments:
         state: [0.9, 0.1, 0, -0.1, 0.9, 0]
 ```
 
-`model.type`, `model.frame`, and time/position/velocity units are mandatory.
-Each segment has at least two samples. Sample times must be finite and
-strictly increasing within and across segments. States always contain six
-values in the declared order. Optional controls contain three values in
-`["ux", "uy", "uz"]` order.
+`model.type` and `model.frame` are required. Epoch, units, normalization, body
+parameters, and dynamics type are validated when present; DSTE exports that
+lack those fields remain readable. New producers should include all available
+metadata. Each segment has at least two samples. Sample times must be finite
+and strictly increasing within and across segments.
+States always contain six values in the declared order. Optional controls
+contain three values in `["ux", "uy", "uz"]` order.
+
+Each segment may declare `continuity_to_next` for `time`, `position`,
+`velocity`, and `mass`. Each value is `continuous`, `jump_allowed`, or
+`not_applicable`. Defaults are `continuous`, so discontinuous arcs must declare
+their allowed jumps explicitly.
+
+## Converting a DSTE export
+
+The current DSTE text export provides the CR3BP regime, gravitational
+parameters, length normalization, and optional Jacobi/radius metadata. It
+does not provide an absolute epoch, body names, controls, mass, or arc
+boundaries. The converter preserves the available fields and leaves the
+others null or unspecified:
+
+```powershell
+python dste_asset_cli.py convert-dste `
+  examples/dste_lunar_transfer.dste.txt `
+  --output examples/trajectory_cr3bp_v1.yaml `
+  --primary-name Earth `
+  --secondary-name Moon
+```
+
+Body names are optional because they cannot be proven from `GM1` and `GM2`
+alone. The converter derives `tstar` and `vstar` from `lstar`, `GM1`, and
+`GM2` using the CR3BP normalization convention and records that provenance.
+
+The converted trajectory can be plotted without an ASSET solve:
+
+```powershell
+python dste_asset_cli.py plot-trajectory `
+  examples/trajectory_cr3bp_v1.yaml `
+  --output-dir runs/trajectory_reader_example
+```
+
+This writes `trajectory_reader_output.png` with 3-D and planar projections.
 
 The current solver accepts a flattened trajectory. Segment boundaries are
 preserved in the interchange document so a future DSTE binding can represent
