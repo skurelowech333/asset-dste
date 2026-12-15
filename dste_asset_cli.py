@@ -35,6 +35,7 @@ from model_adapters import get_model_adapter
 from provenance import build_manifest, write_manifest
 from analysis.metrics import trajectory_metrics
 from artifact_store import ArtifactStore
+from trajectory_schema import load_document, to_rows
 
 
 def read_dste(path: Path):
@@ -87,6 +88,8 @@ def read_seed_csv(path: Path):
 
 def read_seed_json(path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and data.get("schema") == "dste-asset-trajectory-v1":
+        return to_rows(data)
     if isinstance(data, dict) and "trajectory" in data:
         data = data["trajectory"]
     if not isinstance(data, list):
@@ -105,10 +108,17 @@ def read_seed_json(path: Path):
     return {}, rows
 
 
+def read_seed_yaml(path: Path):
+    """Read the versioned YAML trajectory interchange document."""
+    return to_rows(load_document(path))
+
+
 def read_seed(path: Path, mission=None):
     seed_format = (mission or {}).get("seed", {}).get("format", "")
     if seed_format in {"csv", "native_csv"} or path.suffix.lower() == ".csv":
         return read_seed_csv(path)
+    if seed_format in {"yaml", "yml"} or path.suffix.lower() in {".yaml", ".yml"}:
+        return read_seed_yaml(path)
     if seed_format in {"json", "native_json"} or path.suffix.lower() == ".json":
         return read_seed_json(path)
     return read_dste(path)
