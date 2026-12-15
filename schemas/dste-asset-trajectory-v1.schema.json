@@ -1,0 +1,202 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/skurelowech333/asset-dste/main/schemas/dste-asset-trajectory-v1.schema.json",
+  "title": "DSTE-ASSET trajectory interchange v1",
+  "description": "JSON Schema for the trajectory interchange format. Finite values, time ordering, and boundary continuity require validation outside JSON Schema.",
+  "type": "object",
+  "required": ["schema", "model", "segments"],
+  "properties": {
+    "schema": { "const": "dste-asset-trajectory-v1" },
+    "model": { "$ref": "#/definitions/model" },
+    "metadata": {
+      "type": "object",
+      "description": "Source and provenance metadata."
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/segment" }
+    }
+  },
+  "definitions": {
+    "nonemptyString": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "model": {
+      "type": "object",
+      "required": ["type", "frame"],
+      "properties": {
+        "type": { "$ref": "#/definitions/nonemptyString" },
+        "frame": { "$ref": "#/definitions/nonemptyString" },
+        "epoch": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["scale"],
+              "properties": {
+                "scale": { "type": "string" },
+                "value": {
+                  "type": ["string", "number", "null"],
+                  "description": "An epoch is required for a non-relative scale."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": { "scale": { "const": "relative" } },
+                    "required": ["scale"]
+                  },
+                  "else": {
+                    "required": ["value"],
+                    "properties": { "value": { "not": { "enum": [null, "", 0] } } }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "units": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["time", "position", "velocity"],
+              "properties": {
+                "time": { "$ref": "#/definitions/nonemptyString" },
+                "position": { "$ref": "#/definitions/nonemptyString" },
+                "velocity": { "$ref": "#/definitions/nonemptyString" }
+              },
+              "description": "Units for samples; nondimensional is used for DSTE CR3BP exports."
+            }
+          ]
+        },
+        "normalization": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "type": { "enum": ["nondimensional", "dimensional"] },
+                "lstar": { "type": "number", "exclusiveMinimum": 0 },
+                "tstar": { "type": "number", "exclusiveMinimum": 0 },
+                "vstar": { "type": "number", "exclusiveMinimum": 0 },
+                "source": { "type": "string" }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": { "type": { "const": "nondimensional" } },
+                    "required": ["type"]
+                  },
+                  "then": { "required": ["lstar", "tstar", "vstar"] }
+                },
+                {
+                  "if": { "minProperties": 1 },
+                  "then": { "required": ["type"] }
+                }
+              ],
+              "description": "For nondimensional CR3BP, lstar is km, tstar is s, and vstar is km/s."
+            }
+          ]
+        },
+        "bodies": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["primary", "secondary"],
+              "properties": {
+                "primary": { "$ref": "#/definitions/body" },
+                "secondary": { "$ref": "#/definitions/body" }
+              }
+            }
+          ]
+        },
+        "dynamics": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["type"],
+              "properties": {
+                "type": { "enum": ["cr3bp", "two_body", "eppr", "nbody"] }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "mu_km3_s2": { "type": "number", "exclusiveMinimum": 0 },
+        "name_source": { "type": "string" }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": ["samples"],
+      "properties": {
+        "id": { "$ref": "#/definitions/nonemptyString" },
+        "state_order": {
+          "const": ["x", "y", "z", "vx", "vy", "vz"],
+          "default": ["x", "y", "z", "vx", "vy", "vz"]
+        },
+        "control_order": {
+          "anyOf": [
+            { "type": "null" },
+            { "const": ["ux", "uy", "uz"] }
+          ]
+        },
+        "continuity_to_next": {
+          "type": "object",
+          "description": "Boundary declarations for the next segment. Missing fields default to continuous; numerical continuity is not checked by this schema.",
+          "properties": {
+            "time": { "$ref": "#/definitions/continuity" },
+            "position": { "$ref": "#/definitions/continuity" },
+            "velocity": { "$ref": "#/definitions/continuity" },
+            "mass": { "$ref": "#/definitions/continuity" }
+          }
+        },
+        "samples": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/definitions/sample" },
+          "description": "Samples must have finite, strictly increasing times."
+        }
+      }
+    },
+    "continuity": {
+      "enum": ["continuous", "jump_allowed", "not_applicable"],
+      "default": "continuous"
+    },
+    "sample": {
+      "type": "object",
+      "required": ["t", "state"],
+      "properties": {
+        "t": { "type": "number", "description": "Time in model.units.time." },
+        "state": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": { "type": "number" },
+          "description": "Position and velocity in state_order and model.units."
+        },
+        "control": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number" }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

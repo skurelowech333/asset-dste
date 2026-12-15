@@ -22,7 +22,7 @@ ASSET and DSTE are not copied into this repository. DSTE remains licensed,
 desktop software; ASSET remains an external Python dependency.
 
 ```bash
-python -m pip install pyyaml numpy scipy matplotlib
+python -m pip install pyyaml numpy scipy matplotlib jsonschema
 python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
 python -m unittest discover -s tests -q
 python run_mission.py --dry-run
@@ -149,4 +149,5 @@ data/spice/                bundled text kernels and kernel instructions
 - [Python API](docs/PYTHON_API.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [DSTE export requirements](docs/DSTE_EXPORT_REQUIREMENTS.md)
+- [Segmented trajectory schema](schemas/dste-asset-trajectory-v1.schema.json)
 - [Ephemeris continuation](docs/ephemeris_continuation.md)

@@ -4,6 +4,9 @@ The versioned interchange document is `dste-asset-trajectory-v1`. YAML is the
 preferred authoring format because it is easy to review and edit. JSON is also
 supported as an equivalent serialization for automation and cross-language
 integrations. DSTE, Java, Python, and C++ can produce or consume either format.
+The [Draft 7 JSON Schema](../schemas/dste-asset-trajectory-v1.schema.json)
+describes the JSON representation and can also validate YAML after parsing it
+into JSON-compatible data. Editors can associate it with trajectory files.
 
 ## Contract
 
@@ -57,6 +60,13 @@ Each segment may declare `continuity_to_next` for `time`, `position`,
 `velocity`, and `mass`. Each value is `continuous`, `jump_allowed`, or
 `not_applicable`. Defaults are `continuous`, so discontinuous arcs must declare
 their allowed jumps explicitly.
+
+The schema checks structure and types, not time ordering or actual boundary
+continuity. The Python reader checks times within segments, and flattening
+also checks times across segments; it does not verify the continuity claims.
+Consumers must check finite values and boundary continuity separately, using
+appropriate tolerances. JSON Schema `default` values are annotations and are
+not automatically inserted by validators.
 
 ## Converting a DSTE export
 

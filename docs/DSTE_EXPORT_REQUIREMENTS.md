@@ -86,6 +86,12 @@ Observed bounds must be labeled as inferred from the completed trajectory.
 They must not be represented as solver-enforced DSTE constraints unless DSTE
 actually enforced them.
 
+## Segmented trajectory interchange
+
+The [trajectory interchange format](TRAJECTORY_INTERCHANGE_V1.md) and its
+[JSON Schema](../schemas/dste-asset-trajectory-v1.schema.json) define a
+separate versioned trajectory document, not a metadata sidecar.
+
 ## Automatic Discovery
 
 `solve` and `run_mission.py` automatically search for metadata in this order:
