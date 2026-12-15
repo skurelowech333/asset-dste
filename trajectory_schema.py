@@ -337,7 +337,24 @@ def to_rows(document: dict) -> tuple[dict, list[list[float]]]:
         rows.extend(_rows_from_segment(segment))
     if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
         raise ValueError("Flattened trajectory segments must have globally increasing time")
-    return document.get("metadata", {}), rows
+    metadata = dict(document.get("metadata", {}))
+    model = document.get("model", {})
+    bodies = model.get("bodies", {})
+    normalization = model.get("normalization", {})
+    if metadata.get("source") == "DSTE trajectory header":
+        primary = bodies.get("primary", {})
+        secondary = bodies.get("secondary", {})
+        if "mu_km3_s2" in primary:
+            metadata["GM1"] = str(primary["mu_km3_s2"])
+        if "mu_km3_s2" in secondary:
+            metadata["GM2"] = str(secondary["mu_km3_s2"])
+        if "lstar" in normalization:
+            metadata["lstar"] = str(normalization["lstar"])
+        source_metadata = metadata.get("source_metadata", {})
+        for key in ("rP2", "JC", "regime"):
+            if key in source_metadata:
+                metadata[key] = source_metadata[key]
+    return metadata, rows
 
 
 def _rows_from_segment(segment: dict) -> list[list[float]]:
