@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from dste_asset_cli import read_seed, read_seed_csv, read_seed_json
+from trajectory_schema import from_rows, yaml
 
 
 class SeedInputTests(unittest.TestCase):
@@ -51,6 +52,32 @@ class SeedInputTests(unittest.TestCase):
             path = Path(directory) / "seed.data"
             path.write_text(json.dumps({"trajectory": self.ROWS}), encoding="utf-8")
             _, rows = read_seed(path, {"seed": {"format": "json"}})
+        self.assertEqual(rows, self.ROWS)
+
+    def test_versioned_interchange_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.json"
+            path.write_text(json.dumps(from_rows(self.ROWS)), encoding="utf-8")
+            metadata, rows = read_seed_json(path)
+        self.assertEqual(metadata, {})
+        self.assertEqual(rows, self.ROWS)
+
+    def test_versioned_interchange_requires_explicit_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.json"
+            document = from_rows(self.ROWS)
+            del document["model"]["frame"]
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "model.frame"):
+                read_seed_json(path)
+
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_versioned_yaml_interchange_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.yaml"
+            path.write_text(yaml.safe_dump(from_rows(self.ROWS)), encoding="utf-8")
+            metadata, rows = read_seed(path)
+        self.assertEqual(metadata, {})
         self.assertEqual(rows, self.ROWS)
 
 
