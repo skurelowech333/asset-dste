@@ -1,11 +1,18 @@
 import csv
+import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from dste_asset_cli import read_seed, read_seed_csv, read_seed_json
-from trajectory_schema import from_dste, from_rows, validate_trajectory, yaml
+from trajectory_schema import (
+    from_dste,
+    from_rows,
+    validate_file,
+    validate_trajectory,
+    yaml,
+)
 
 
 class SeedInputTests(unittest.TestCase):
@@ -109,6 +116,18 @@ class SeedInputTests(unittest.TestCase):
         self.assertEqual(document["model"]["normalization"]["lstar"], 384400.0)
         self.assertEqual(document["model"]["bodies"]["primary"]["name"], None)
         self.assertEqual(document["model"]["dynamics"]["type"], "cr3bp")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("jsonschema"),
+        "jsonschema is not installed",
+    )
+    def test_formal_schema_accepts_yaml_example(self):
+        document = validate_file(
+            Path(__file__).resolve().parents[1]
+            / "examples"
+            / "trajectory_cr3bp_v1.yaml"
+        )
+        self.assertEqual(document["schema"], "dste-asset-trajectory-v1")
 
 
 if __name__ == "__main__":
