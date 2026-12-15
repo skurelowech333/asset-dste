@@ -35,7 +35,7 @@ from model_adapters import get_model_adapter
 from provenance import build_manifest, write_manifest
 from analysis.metrics import trajectory_metrics
 from artifact_store import ArtifactStore
-from trajectory_schema import load_document, to_rows
+from trajectory_schema import from_dste, load_document, to_rows, write_document
 
 
 def read_dste(path: Path):
@@ -158,6 +158,68 @@ def inspect(args):
     if args.csv:
         write_csv(args.csv, rows)
         print(f"Wrote {args.csv}")
+
+
+def convert_dste_command(args):
+    metadata, rows = read_dste(args.input)
+    document = from_dste(
+        metadata,
+        rows,
+        body_names={
+            key: value for key, value in {
+                "primary": args.primary_name,
+                "secondary": args.secondary_name,
+            }.items() if value
+        },
+    )
+    write_document(args.output, document)
+    print(f"Wrote trajectory interchange document: {args.output}")
+
+
+def plot_trajectory_command(args):
+    """Plot any supported seed, including the versioned YAML interchange."""
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise RuntimeError("Plotting requires matplotlib") from exc
+
+    metadata, rows = read_seed(args.input)
+    if len(rows) < 2:
+        raise ValueError("Trajectory must contain at least two samples")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    time = [row[0] for row in rows]
+    xyz = [[row[index] for row in rows] for index in (1, 2, 3)]
+
+    figure = plt.figure(figsize=(13, 5.5), constrained_layout=True)
+    axis_3d = figure.add_subplot(1, 2, 1, projection="3d")
+    axis_3d.plot(*xyz, color="#2166ac", linewidth=1.1)
+    axis_3d.scatter(*[values[0] for values in xyz], color="#2ca25f", s=24)
+    axis_3d.scatter(*[values[-1] for values in xyz], color="#d6604d", s=24)
+    axis_3d.set_xlabel("x")
+    axis_3d.set_ylabel("y")
+    axis_3d.set_zlabel("z")
+    axis_3d.set_title("Trajectory reader output")
+
+    axis_xy = figure.add_subplot(1, 2, 2)
+    axis_xy.plot(xyz[0], xyz[1], color="#2166ac", linewidth=1.1)
+    axis_xy.scatter([xyz[0][0]], [xyz[1][0]], color="#2ca25f", s=24, label="start")
+    axis_xy.scatter([xyz[0][-1]], [xyz[1][-1]], color="#d6604d", s=24, label="end")
+    axis_xy.set_xlabel("x")
+    axis_xy.set_ylabel("y")
+    axis_xy.set_title(f"Planar projection ({len(time)} samples)")
+    axis_xy.axis("equal")
+    axis_xy.grid(alpha=0.25)
+    axis_xy.legend()
+
+    output = args.output_dir / "trajectory_reader_output.png"
+    figure.savefig(output, dpi=180)
+    plt.close(figure)
+    print(json.dumps({
+        "input": str(args.input),
+        "output": str(output),
+        "samples": len(rows),
+        "metadata": metadata,
+    }, indent=2))
 
 
 def validate_mission_command(args):
@@ -415,8 +477,8 @@ def plot_comparison(args):
     except ImportError as exc:
         raise RuntimeError("Plotting requires matplotlib") from exc
 
-    dste_metadata, dste_rows = read_dste(args.dste)
     mission = load_mission(args.mission) if args.mission else None
+    dste_metadata, dste_rows = read_seed(args.dste, mission)
     frame_label = "DSTE seed"
     ephemeris_plot = bool(
         mission and mission.get("model", {}).get("type") in {"eppr", "nbody"}
@@ -472,10 +534,27 @@ def plot_comparison(args):
     plt.close(fig)
 
     if not ephemeris_plot:
-        gm1 = float(dste_metadata["GM1"].split()[0])
-        gm2 = float(dste_metadata["GM2"].split()[0])
+        model = (mission or {}).get("model", {})
+        bodies = model.get("bodies", {})
+        gm1 = dste_metadata.get("GM1")
+        gm2 = dste_metadata.get("GM2")
+        r_p2 = dste_metadata.get("rP2")
+        if gm1 is None:
+            gm1 = bodies.get("primary", {}).get("mu_km3_s2")
+        if gm2 is None:
+            gm2 = bodies.get("secondary", {}).get("mu_km3_s2")
+        source_metadata = dste_metadata.get("source_metadata", {})
+        if r_p2 is None:
+            r_p2 = source_metadata.get("rP2")
+        if gm1 is None or gm2 is None or r_p2 is None:
+            raise ValueError(
+                "Comparison plot requires GM1, GM2, and rP2 metadata "
+                "from a DSTE or versioned trajectory input"
+            )
+        gm1 = float(str(gm1).split()[0])
+        gm2 = float(str(gm2).split()[0])
         moon_x = 1.0 - gm2 / (gm1 + gm2)
-        moon_radius = float(dste_metadata["rP2"].split()[0])
+        moon_radius = float(str(r_p2).split()[0])
         zoom_half_width = max(0.08, 20.0 * moon_radius)
         fig, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
         axis.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label=frame_label)
@@ -997,6 +1076,22 @@ def main(argv=None):
     p_inspect.add_argument("input", type=Path)
     p_inspect.add_argument("--csv", type=Path, help="also export a plain CSV")
     p_inspect.set_defaults(func=inspect)
+    p_convert = sub.add_parser(
+        "convert-dste",
+        help="convert available DSTE trajectory metadata to versioned YAML/JSON",
+    )
+    p_convert.add_argument("input", type=Path)
+    p_convert.add_argument("--output", type=Path, required=True)
+    p_convert.add_argument("--primary-name")
+    p_convert.add_argument("--secondary-name")
+    p_convert.set_defaults(func=convert_dste_command)
+    p_plot_trajectory = sub.add_parser(
+        "plot-trajectory",
+        help="plot any supported trajectory seed, including YAML interchange",
+    )
+    p_plot_trajectory.add_argument("input", type=Path)
+    p_plot_trajectory.add_argument("--output-dir", type=Path, default=Path("plots"))
+    p_plot_trajectory.set_defaults(func=plot_trajectory_command)
     p_mission = sub.add_parser(
         "validate-mission", help="validate a generic mission specification"
     )
