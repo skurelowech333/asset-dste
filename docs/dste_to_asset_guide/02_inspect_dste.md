@@ -45,8 +45,10 @@ The inspection step checks:
 - strictly increasing time; and
 - supported CR3BP regime.
 
-At this point DSTE has supplied the seed. It has not supplied the new ASSET
-mission target, objective, or path constraints.
+This step validates the DSTE export only. The mission target, objective, and
+path constraints are defined separately in the mission file. See
+[DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md) for the handoff
+contract.
 
 Validate the generated YAML mission:
 

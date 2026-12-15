@@ -11,6 +11,13 @@ The normal workflow is:
 4. Run ASSET and inspect the report.
 5. Optionally export the optimized states back to DSTE format.
 
+## DSTE handoff assumptions
+
+The DSTE export, mission file, and ASSET solver have distinct responsibilities.
+See [DSTE export requirements](docs/DSTE_EXPORT_REQUIREMENTS.md) for the
+single, complete contract: what DSTE provides, what this bridge assumes, what
+the mission file must define, and what ASSET does and does not validate.
+
 ## Requirements
 
 - Python 3.10 or newer.

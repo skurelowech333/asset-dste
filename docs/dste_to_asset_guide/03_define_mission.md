@@ -46,8 +46,9 @@ Validate it:
 python .\dste_asset_cli.py validate-mission .\mission.yaml
 ```
 
-DSTE supplies the seed, state history, and CR3BP metadata. The user supplies
-the model selection, phase layout, target, constraints, and objective.
+Keep DSTE responsibilities and mission-designer responsibilities separate.
+The import contract is in
+[DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md).
 
 The generated file is intentionally conservative. It starts with a
 `dste-terminal` target. Change the target and objective when defining a new

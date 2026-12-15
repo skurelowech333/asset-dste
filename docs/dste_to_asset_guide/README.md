@@ -34,12 +34,5 @@ python run_mission.py \
   --dry-run
 ```
 
-The DSTE file supplies the seed and CR3BP constants. The mission file defines
-the ASSET model, target, bounds, objective, and output problem. The pipeline
-does not infer mission intent from DSTE.
-
-## What is and is not validated
-
-The bridge validates file structure and supported mission fields. ASSET
-checks the numerical optimization and terminal residual. It does not certify
-vehicle feasibility, collision avoidance, propellant use, or flight readiness.
+DSTE import assumptions and responsibility boundaries are documented once in
+[DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md).
