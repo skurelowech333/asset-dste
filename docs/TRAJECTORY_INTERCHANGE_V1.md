@@ -155,3 +155,15 @@ unknown schema versions rather than guessing.
 
 Use `seed.format: yaml` or a `.yaml`/`.yml` file extension in a mission to
 select the versioned YAML reader. YAML is loaded with `safe_load`.
+
+Validate a trajectory explicitly with both the formal JSON Schema and the
+Python semantic checks:
+
+```powershell
+python dste_asset_cli.py validate-trajectory `
+  examples/trajectory_cr3bp_v1.yaml
+```
+
+The command requires the `jsonschema` package. Structural/type failures from
+the formal schema are reported separately from semantic failures such as
+non-finite values or non-monotonic time.
