@@ -67,7 +67,9 @@ def run_mission(
     report_path = run_dir / "solution.report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
     artifacts = {"seed_csv": str(seed_csv)}
-    if auto_plot and mission.get("seed", {}).get("format", "dste") == "dste":
+    if auto_plot and mission.get("seed", {}).get("format", "dste") in {
+        "dste", "yaml", "yml"
+    }:
         plot_dir = run_dir / "plots"
         main(["plot", str(seed_path), str(run_dir / "solution.csv"),
               "--mission", str(mission_path),
