@@ -21,8 +21,8 @@ except ImportError:  # YAML remains optional for JSON-only integrations.
     yaml = None
 
 
-def load_document(path) -> dict:
-    """Load a versioned trajectory document from JSON or safe YAML."""
+def parse_document(path) -> dict:
+    """Parse a trajectory document from JSON or safe YAML."""
     from pathlib import Path
     import json
 
@@ -40,7 +40,47 @@ def load_document(path) -> dict:
     except (OSError, ValueError, json.JSONDecodeError,
             yaml.YAMLError if yaml is not None else ValueError) as exc:
         raise ValueError(f"Could not read trajectory document: {path}") from exc
-    return validate_trajectory(document)
+    return document
+
+
+def load_document(path) -> dict:
+    """Load and validate a versioned trajectory document."""
+    return validate_trajectory(parse_document(path))
+
+
+def validate_document(document: Any, *, formal: bool = False) -> dict:
+    """Validate a trajectory semantically and, optionally, against its JSON Schema."""
+    normalized = validate_trajectory(document)
+    if formal:
+        import json
+        from pathlib import Path
+
+        from jsonschema import Draft7Validator
+
+        schema_path = (
+            Path(__file__).resolve().parent
+            / "schemas"
+            / "dste-asset-trajectory-v1.schema.json"
+        )
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        validator = Draft7Validator(schema)
+        errors = sorted(
+            validator.iter_errors(document),
+            key=lambda error: tuple(str(part) for part in error.absolute_path),
+        )
+        if errors:
+            error = errors[0]
+            location = ".".join(str(part) for part in error.absolute_path)
+            where = f" at {location}" if location else ""
+            raise ValueError(
+                f"Trajectory does not conform to JSON Schema{where}: {error.message}"
+            )
+    return normalized
+
+
+def validate_file(path, *, formal: bool = True) -> dict:
+    """Parse and validate a trajectory file, including its JSON Schema by default."""
+    return validate_document(parse_document(path), formal=formal)
 
 
 def _number(value: Any, field: str) -> float:

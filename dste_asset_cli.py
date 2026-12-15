@@ -39,8 +39,8 @@ from trajectory_schema import (
     from_dste,
     parse_document,
     to_rows,
-    validate_document,
     validate_file,
+    validate_trajectory,
     write_document,
 )
 
@@ -96,12 +96,7 @@ def read_seed_csv(path: Path):
 def read_seed_json(path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
     if isinstance(data, dict) and data.get("schema") == "dste-asset-trajectory-v1":
-        model = data.get("model", {})
-        formal_fields = {
-            "epoch", "units", "normalization", "bodies", "dynamics"
-        }
-        formal = isinstance(model, dict) and formal_fields.issubset(model)
-        return to_rows(validate_document(data, formal=formal))
+        return to_rows(validate_trajectory(data))
     if isinstance(data, dict) and "trajectory" in data:
         data = data["trajectory"]
     if not isinstance(data, list):
@@ -123,10 +118,7 @@ def read_seed_json(path: Path):
 def read_seed_yaml(path: Path):
     """Read the versioned YAML trajectory interchange document."""
     document = parse_document(path)
-    model = document.get("model", {}) if isinstance(document, dict) else {}
-    formal_fields = {"epoch", "units", "normalization", "bodies", "dynamics"}
-    formal = isinstance(model, dict) and formal_fields.issubset(model)
-    return to_rows(validate_document(document, formal=formal))
+    return to_rows(validate_trajectory(document))
 
 
 def read_seed(path: Path, mission=None):

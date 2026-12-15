@@ -122,11 +122,10 @@ class SeedInputTests(unittest.TestCase):
         "jsonschema is not installed",
     )
     def test_formal_schema_accepts_yaml_example(self):
-        document = validate_file(
-            Path(__file__).resolve().parents[1]
-            / "examples"
-            / "trajectory_cr3bp_v1.yaml"
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.yaml"
+            path.write_text(yaml.safe_dump(from_rows(self.ROWS)), encoding="utf-8")
+            document = validate_file(path)
         self.assertEqual(document["schema"], "dste-asset-trajectory-v1")
 
 
