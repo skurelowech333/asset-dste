@@ -1208,7 +1208,7 @@ def main(argv=None):
     p_opt.add_argument(
         "--dste-metadata",
         type=Path,
-        help="JSON from DsteMetadataExtractor; use its observed position envelope",
+        help="JSON metadata file with an observed position envelope",
     )
     p_opt.set_defaults(func=optimize)
     args = parser.parse_args(argv)
