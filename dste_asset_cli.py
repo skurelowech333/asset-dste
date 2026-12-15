@@ -35,7 +35,14 @@ from model_adapters import get_model_adapter
 from provenance import build_manifest, write_manifest
 from analysis.metrics import trajectory_metrics
 from artifact_store import ArtifactStore
-from trajectory_schema import from_dste, load_document, to_rows, write_document
+from trajectory_schema import (
+    from_dste,
+    parse_document,
+    to_rows,
+    validate_document,
+    validate_file,
+    write_document,
+)
 
 
 def read_dste(path: Path):
@@ -89,7 +96,12 @@ def read_seed_csv(path: Path):
 def read_seed_json(path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
     if isinstance(data, dict) and data.get("schema") == "dste-asset-trajectory-v1":
-        return to_rows(data)
+        model = data.get("model", {})
+        formal_fields = {
+            "epoch", "units", "normalization", "bodies", "dynamics"
+        }
+        formal = isinstance(model, dict) and formal_fields.issubset(model)
+        return to_rows(validate_document(data, formal=formal))
     if isinstance(data, dict) and "trajectory" in data:
         data = data["trajectory"]
     if not isinstance(data, list):
@@ -110,7 +122,11 @@ def read_seed_json(path: Path):
 
 def read_seed_yaml(path: Path):
     """Read the versioned YAML trajectory interchange document."""
-    return to_rows(load_document(path))
+    document = parse_document(path)
+    model = document.get("model", {}) if isinstance(document, dict) else {}
+    formal_fields = {"epoch", "units", "normalization", "bodies", "dynamics"}
+    formal = isinstance(model, dict) and formal_fields.issubset(model)
+    return to_rows(validate_document(document, formal=formal))
 
 
 def read_seed(path: Path, mission=None):
@@ -231,6 +247,19 @@ def validate_mission_command(args):
         "phases": [phase["name"] for phase in mission["phases"]],
         "target": mission.get("target", {}).get("type", "none"),
         "status": "valid",
+    }, indent=2))
+
+
+def validate_trajectory_command(args):
+    document = validate_file(args.input, formal=True)
+    print(json.dumps({
+        "input": str(args.input),
+        "schema": document["schema"],
+        "model": document["model"]["type"],
+        "segments": len(document["segments"]),
+        "samples": sum(len(segment["samples"]) for segment in document["segments"]),
+        "status": "valid",
+        "validation": ["json-schema-2020-12", "python-semantic"],
     }, indent=2))
 
 
@@ -1069,6 +1098,12 @@ def main(argv=None):
     )
     p_mission.add_argument("input", type=Path)
     p_mission.set_defaults(func=validate_mission_command)
+    p_trajectory = sub.add_parser(
+        "validate-trajectory",
+        help="validate a JSON/YAML trajectory with the formal schema",
+    )
+    p_trajectory.add_argument("input", type=Path)
+    p_trajectory.set_defaults(func=validate_trajectory_command)
     p_solve = sub.add_parser(
         "solve", help="solve a mission JSON using its configured seed path"
     )
