@@ -11,6 +11,7 @@ from pathlib import Path
 
 from dste_asset_cli import main, read_seed, write_csv
 from mission_config import load_mission, resolve_seed_path
+from mission_solver import MissionSolver
 
 
 def run_mission(
@@ -34,24 +35,13 @@ def run_mission(
     if not seed_path.is_file():
         raise FileNotFoundError(f"Mission seed does not exist: {seed_path}")
 
-    arguments = ["solve", str(mission_path)]
+    solver = MissionSolver.from_file(mission_path)
+    report = solver.solve(
+        Path(output_dir).resolve() if output_dir is not None else None,
+        dry_run=dry_run,
+    )
     if dry_run:
-        arguments.append("--dry-run")
-    elif output_dir is not None:
-        arguments.extend(["--output", str(Path(output_dir).resolve())])
-
-    exit_code = main(arguments)
-    if exit_code not in (0, None):
-        raise RuntimeError(f"Mission command failed with exit code {exit_code}")
-    if dry_run:
-        return {
-            "mission": str(mission_path),
-            "seed": str(seed_path),
-            "model": mission["model"]["type"],
-            "phases": [phase["name"] for phase in mission["phases"]],
-            "target": mission.get("target", {}).get("type", "none"),
-            "dry_run": True,
-        }
+        return report
 
     run_dir = (
         Path(output_dir).resolve()
@@ -62,8 +52,6 @@ def run_mission(
     _, seed_rows = read_seed(seed_path, mission)
     seed_csv = run_dir / "seed.csv"
     write_csv(seed_csv, seed_rows)
-    report_path = run_dir / "solution.report.json"
-    report = json.loads(report_path.read_text(encoding="utf-8"))
     artifacts = {"seed_csv": str(seed_csv)}
     if auto_plot and mission.get("seed", {}).get("format", "dste") in {
         "dste", "yaml", "yml"
@@ -78,7 +66,8 @@ def run_mission(
         artifacts["dense_csv"] = str(run_dir / "solution_dense.csv")
     if auto_export and mission.get("seed", {}).get("format", "dste") == "dste":
         export_path = run_dir / "asset_solution.dste.txt"
-        main(["export-dste", str(run_dir / "solution.csv"), "--template", str(seed_path), "--output", str(export_path)])
+        main(["export-dste", str(run_dir / "solution.csv"),
+              "--template", str(seed_path), "--output", str(export_path)])
         artifacts["dste_export"] = str(export_path)
     report["pipeline_artifacts"] = artifacts
     return report
