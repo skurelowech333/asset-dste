@@ -1,2 +1,0 @@
-[console_scripts]
-dste-asset = dste_asset_cli:main
