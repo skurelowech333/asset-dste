@@ -7,7 +7,9 @@ examples/dste_lunar_transfer.dste.txt
 ```
 
 The seed is the original lunar DSTE trajectory used by the CR3BP, EPPR, and
-trade-study demonstrations.
+trade-study demonstrations. For a full first-run workflow, see the
+[Getting Started guide](../docs/GETTING_STARTED.md) and
+[DSTE-to-ASSET walkthrough](../docs/DSTE_TO_ASSET.md).
 
 ## Run from the repository root
 
@@ -28,6 +30,8 @@ python run_mission.py \
 ```
 
 The EPPR example requires `de440s.bsp`, `spiceypy`, and ASSET Astro support.
+See [EPPR and N-body continuation](../docs/ephemeris_continuation.md) for the
+model and continuation details.
 
 ## CR3BP continuation
 
@@ -61,6 +65,8 @@ continuation:
 ```
 
 Each run writes a solution report and `run.manifest.json` beside its outputs.
+See [EPPR and N-body continuation](../docs/ephemeris_continuation.md) for
+the retry behavior and continuation settings.
 
 ## Apollo 11 Horizons reference
 
@@ -104,6 +110,7 @@ They verify the NASA source provenance, CR3BP model/frame/normalization,
 monotonic normalized states, mission seed resolution, and the independent
 Horizons Moon-centered closest-approach data. The checks intentionally do not
 claim that the real spacecraft trajectory obeys ideal CR3BP dynamics.
+See [Architecture](../docs/ARCHITECTURE.md) for the model assumptions.
 
 ## ASSET trade study
 
@@ -118,3 +125,5 @@ It writes one ASSET report per case plus a comparison plot under
 `runs/apollo11_horizons/trade_study/`. The cases are deliberately retained
 even when ASSET returns an `ACCEPTABLE` rather than strict `CONVERGED` status,
 so model-fit and control-effort tradeoffs remain inspectable.
+For the programmatic mission and trade-study API, see the
+[Python API guide](../docs/PYTHON_API.md).
