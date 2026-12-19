@@ -1,0 +1,23 @@
+name: ASSET integration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  solver-equivalence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned dependencies
+        run: python -m pip install -r requirements-lock.txt
+      - name: Run DSTE/YAML/JSON solve equivalence
+        env:
+          RUN_ASSET_INTEGRATION: "1"
+        run: python -m unittest tests.test_solver_equivalence -v

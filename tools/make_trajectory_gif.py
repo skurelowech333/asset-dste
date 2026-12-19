@@ -15,7 +15,9 @@ def resample(rows, samples):
     time = np.asarray([row[0] for row in rows], dtype=float)
     target = np.linspace(time[0], time[-1], samples)
     states = np.asarray([row[1:7] for row in rows], dtype=float)
-    return target, np.column_stack([np.interp(target, time, states[:, index]) for index in range(6)])
+    return target, np.column_stack([
+        np.interp(target, time, states[:, index]) for index in range(6)
+    ])
 
 
 def make_gif(args):
@@ -29,13 +31,17 @@ def make_gif(args):
     _, asset_rows = read_asset_csv(args.asset)
     dste_time, dste_state = resample(dste_rows, args.frames)
     asset_time, asset_state = resample(asset_rows, args.frames)
-    terminal_delta = float(np.linalg.norm(dste_state[-1] - asset_state[-1]))
+    terminal_delta = float(np.linalg.norm(
+        dste_state[-1] - asset_state[-1]
+    ))
     if args.require_same_terminal and terminal_delta > args.terminal_tolerance:
         raise ValueError(
             f"terminal states differ by {terminal_delta:.6g} nd; "
             "use a dste-terminal mission or increase --terminal-tolerance"
         )
-    position_delta = np.linalg.norm(dste_state[:, :3] - asset_state[:, :3], axis=1)
+    position_delta = np.linalg.norm(
+        dste_state[:, :3] - asset_state[:, :3], axis=1
+    )
     gm1 = float(dste_metadata["GM1"].split()[0])
     gm2 = float(dste_metadata["GM2"].split()[0])
     moon_x = 1.0 - gm2 / (gm1 + gm2)
@@ -43,7 +49,8 @@ def make_gif(args):
 
     all_x = np.concatenate((dste_state[:, 0], asset_state[:, 0]))
     all_y = np.concatenate((dste_state[:, 1], asset_state[:, 1]))
-    padding = max(0.03, 0.06 * max(all_x.max() - all_x.min(), all_y.max() - all_y.min()))
+    padding = max(0.03, 0.06 * max(all_x.max() - all_x.min(),
+                                    all_y.max() - all_y.min()))
 
     fig, axis = plt.subplots(figsize=(9.5, 7.0), constrained_layout=True)
     fig.patch.set_facecolor("#0d1117")
@@ -51,8 +58,10 @@ def make_gif(args):
     axis.tick_params(colors="#d7dee8")
     for spine in axis.spines.values():
         spine.set_color("#52606d")
-    axis.set_xlim(args.x_limits or (all_x.min() - padding, all_x.max() + padding))
-    axis.set_ylim(args.y_limits or (all_y.min() - padding, all_y.max() + padding))
+    axis.set_xlim(args.x_limits or
+                  (all_x.min() - padding, all_x.max() + padding))
+    axis.set_ylim(args.y_limits or
+                  (all_y.min() - padding, all_y.max() + padding))
     axis.set_aspect("equal")
     axis.set_xlabel("x (nd)", color="#d7dee8")
     axis.set_ylabel("y (nd)", color="#d7dee8")
@@ -63,11 +72,14 @@ def make_gif(args):
         color="#f0f3f6", fontsize=15, fontweight="bold", pad=12,
     )
 
-    dste_line, = axis.plot([], [], color="#71b7ff", linewidth=2.0, linestyle="--", zorder=3, label=args.dste_label)
-    asset_line, = axis.plot([], [], color="#d6604d", linewidth=2.0, zorder=2, label=args.asset_label)
+    dste_line, = axis.plot([], [], color="#71b7ff", linewidth=2.0,
+                           linestyle="--", zorder=3, label=args.dste_label)
+    asset_line, = axis.plot([], [], color="#d6604d", linewidth=2.0,
+                            zorder=2, label=args.asset_label)
     dste_marker, = axis.plot([], [], "o", color="#2166ac", markersize=6)
     asset_marker, = axis.plot([], [], "o", color="#d6604d", markersize=6)
-    moon_marker, = axis.plot([moon_x], [0.0], marker="o", markersize=7, color="#c9a227", label="Secondary body")
+    moon_marker, = axis.plot([moon_x], [0.0], marker="o", markersize=7,
+                             color="#c9a227", label="Secondary body")
     axis.annotate(
         "secondary body", (moon_x, 0.0), xytext=(8, 8),
         textcoords="offset points", color="#e6c65c", fontsize=9,
@@ -91,22 +103,28 @@ def make_gif(args):
     time_text = axis.text(
         0.02, 0.90, "", transform=axis.transAxes, va="top", ha="left",
         color="#f0f3f6", fontsize=9,
-        bbox=dict(boxstyle="round,pad=0.45", facecolor="#171d26", edgecolor="#52606d", alpha=0.92),
+        bbox=dict(boxstyle="round,pad=0.45", facecolor="#171d26",
+                  edgecolor="#52606d", alpha=0.92),
     )
     delta_text = axis.text(
         0.98, 0.975, "", transform=axis.transAxes, va="top", ha="right",
         color="#f0f3f6", fontsize=9,
-        bbox=dict(boxstyle="round,pad=0.45", facecolor="#171d26", edgecolor="#52606d", alpha=0.92),
+        bbox=dict(boxstyle="round,pad=0.45", facecolor="#171d26",
+                  edgecolor="#52606d", alpha=0.92),
     )
-    legend = axis.legend(loc="lower left", facecolor="#171d26", edgecolor="#52606d", framealpha=0.95)
+    legend = axis.legend(loc="lower left", facecolor="#171d26",
+                         edgecolor="#52606d", framealpha=0.95)
     for text in legend.get_texts():
         text.set_color("#f0f3f6")
 
     def update(frame):
-        dste_line.set_data(dste_state[: frame + 1, 0], dste_state[: frame + 1, 1])
-        asset_line.set_data(asset_state[: frame + 1, 0], asset_state[: frame + 1, 1])
+        dste_line.set_data(dste_state[:frame + 1, 0],
+                           dste_state[:frame + 1, 1])
+        asset_line.set_data(asset_state[:frame + 1, 0],
+                            asset_state[:frame + 1, 1])
         dste_marker.set_data([dste_state[frame, 0]], [dste_state[frame, 1]])
-        asset_marker.set_data([asset_state[frame, 0]], [asset_state[frame, 1]])
+        asset_marker.set_data([asset_state[frame, 0]],
+                              [asset_state[frame, 1]])
         time_text.set_text(
             f"normalized time: {frame / (args.frames - 1):.1%}\n"
             f"DSTE t={dste_time[frame]:.3f} nd, "
@@ -135,7 +153,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dste", type=Path)
     parser.add_argument("asset", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("trajectory_comparison.gif"))
+    parser.add_argument("--output", type=Path,
+                        default=Path("trajectory_comparison.gif"))
     parser.add_argument(
         "--dste-label", default="DSTE seed",
         help="label for the supplied DSTE trajectory",

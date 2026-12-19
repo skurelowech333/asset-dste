@@ -6,7 +6,7 @@ editable JSON or YAML file, inspect a dry run, and run the solver from a Python
 script or IDE. The saved mission file remains the authoritative description.
 
 ```python
-from asset_api import Mission
+from dste_asset import Mission
 
 mission = (
     Mission.create(
@@ -25,6 +25,46 @@ mission.save("mission.yaml")
 print(mission.dry_run())
 report = mission.solve("runs/two_body_api")
 ```
+
+The `dste_asset` package is the stable public import surface. The older
+`asset_api` and `mission_runner` modules remain available for compatibility.
+
+Load a source-neutral trajectory without coupling application code to a file
+format:
+
+```python
+from dste_asset import load_trajectory
+
+trajectory = load_trajectory("examples/trajectory_cr3bp_v1.yaml")
+print(trajectory.document["model"]["type"])
+print(len(trajectory.segments), len(trajectory.rows))
+```
+
+Run a family of mission configurations through the same API:
+
+```python
+from dste_asset import Mission, TradeCase, TradeStudy
+
+cases = []
+for name, target_y in (("low", -0.05), ("nominal", -0.03), ("high", -0.01)):
+    mission = (
+        Mission.create(
+            model="earth_moon_cr3bp",
+            seed="examples/trajectory_cr3bp_v1.yaml",
+            segments=100,
+        )
+        .set_target_state([0.875, target_y, 0.0, -0.015, 0.035, 0.0])
+        .set_position_bound(2.0)
+        .add_objective("control", 1.0)
+        .add_objective("seed_tracking", 0.02)
+    )
+    cases.append(TradeCase(name, mission))
+
+results = TradeStudy(cases).run("runs/python_api_family")
+```
+
+Each case produces its own mission, solution, and report under the study
+directory, plus a `trade_summary.json` file.
 
 Methods that configure a mission return the same `Mission` object, so calls
 can be chained. Unless noted otherwise, paths accept either a string or a

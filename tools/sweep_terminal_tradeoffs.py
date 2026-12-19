@@ -78,9 +78,12 @@ def run_sweep(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dste", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("runs/dste_terminal/sweep"))
-    parser.add_argument("--weights", type=parse_values, default=parse_values("0,0.01,0.1,1,10"))
-    parser.add_argument("--bounds", type=parse_values, default=parse_values("0.5,0.75,1,1.5,2"))
+    parser.add_argument("--output", type=Path,
+                        default=Path("runs/dste_terminal/sweep"))
+    parser.add_argument("--weights", type=parse_values,
+                        default=parse_values("0,0.01,0.1,1,10"))
+    parser.add_argument("--bounds", type=parse_values,
+                        default=parse_values("0.5,0.75,1,1.5,2"))
     parser.add_argument("--segments", type=int, default=100)
     parser.add_argument("--transcription", default="LGL7")
     args = parser.parse_args()

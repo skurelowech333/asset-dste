@@ -29,7 +29,9 @@ class AssetApiTests(unittest.TestCase):
         self.assertEqual(len(mission["objective"]["terms"]), 2)
 
     def test_continuation_is_expressed_in_schema(self):
-        mission = Mission.create(model="eppr").set_dynamics_continuation([0.0, 0.5, 1.0])
+        mission = Mission.create(model="eppr").set_dynamics_continuation(
+            [0.0, 0.5, 1.0]
+        )
         self.assertEqual(
             mission.to_dict()["continuation"]["dynamics"]["values"],
             [0.0, 0.5, 1.0],

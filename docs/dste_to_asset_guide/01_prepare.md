@@ -41,11 +41,6 @@ Each trajectory row must contain:
 t x y z vx vy vz
 ```
 
-The export is a CR3BP seed in a consistent rotating frame with matching
-nondimensional normalization. The full import assumptions and
-responsibility boundaries are documented in
-[DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md).
-
 For CSV missions, the seed must provide canonical columns:
 
 ```text

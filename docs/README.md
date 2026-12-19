@@ -8,10 +8,10 @@
 | Follow DSTE export through ASSET and back to DSTE | [DSTE-to-ASSET guide](dste_to_asset_guide/README.md) |
 | Copy commands for a specific workflow | [Usage examples](USAGE_EXAMPLES.md) |
 | Find exact mission-file fields | [Current schema requirements](CURRENT_SCHEMA_REQUIREMENTS.md) |
-| Build missions in Python | [Python API](PYTHON_API.md) |
+| Build missions and trade studies in Python | [Python API](PYTHON_API.md) |
 | Understand modules and data flow | [Architecture](ARCHITECTURE.md) |
-| Define DSTE assumptions and responsibilities | [DSTE export requirements](DSTE_EXPORT_REQUIREMENTS.md) |
-| Track trajectory interchange support and gaps | [Trajectory interchange capability matrix](TRAJECTORY_INTERCHANGE_V1.md#bridge-capability-matrix) |
+| Define the DSTE export contract | [DSTE input contract](DSTE_INPUT_CONTRACT.md) |
+| Review legacy DSTE export behavior | [DSTE export requirements](DSTE_EXPORT_REQUIREMENTS.md) |
 | Run or configure EPPR/N-body continuation | [Ephemeris continuation](ephemeris_continuation.md) |
 
 ## End-to-end guide
