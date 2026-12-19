@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dste-asset-bridge"
+version = "0.1.0"
+description = "Modular DSTE trajectory to ASSET mission interface"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "scipy",
+  "pyyaml",
+  "jsonschema",
+  "matplotlib",
+]
+
+[project.scripts]
+dste-asset = "dste_asset_cli:main"
+
+[tool.setuptools]
+packages = ["analysis", "dste_asset"]
+py-modules = [
+  "artifact_store",
+  "asset_api",
+  "asset_mission_adapter",
+  "continuation_engine",
+  "continuation_frames",
+  "dste_asset_cli",
+  "dste_source",
+  "ephemeris_models",
+  "mission_config",
+  "mission_models",
+  "mission_runner",
+  "mission_solver",
+  "model_adapters",
+  "provenance",
+  "trajectory_schema",
+]
+
+[tool.setuptools.package-data]
+"dste_asset" = ["py.typed", "schemas/*.json"]

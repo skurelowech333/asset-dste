@@ -19,9 +19,25 @@ The generator stores the resolved DSTE path in `seed.path`. Move
 `mission_from_dste.yaml` without moving or copying the DSTE export and the
 mission can break, so inspect the generated path before sharing the mission.
 
-The powered solver derives its position bound from the seed trajectory
-samples. See [DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md) for
-the input requirements and bound behavior.
+The solve derives the observed position envelope directly from the seed
+samples, so no metadata sidecar is required. The envelope is recorded in the
+report with `position_bound_source: trajectory_samples`.
+
+For optional standalone diagnostics, this project includes a custom
+`tools/DsteMetadataExtractor.java` parser that can create a separate analysis
+file:
+
+```powershell
+javac .\tools\DsteMetadataExtractor.java
+java -cp .\tools DsteMetadataExtractor `
+  .\examples/dste_lunar_transfer.dste.txt `
+  ".\2026 DSTE Download\dste\missionplans\patchpointsconfigfile.json" `
+  .\dste_metadata.json
+```
+
+The resulting `dste_metadata.json` is project-generated analysis metadata
+derived from the DSTE trajectory and configuration file. It is not required
+by the solver and is not a native DSTE export.
 
 For standalone diagnostics, the inspection command remains available:
 
@@ -45,10 +61,8 @@ The inspection step checks:
 - strictly increasing time; and
 - supported CR3BP regime.
 
-This step validates the DSTE export only. The mission target, objective, and
-path constraints are defined separately in the mission file. See
-[DSTE export requirements](../DSTE_EXPORT_REQUIREMENTS.md) for the handoff
-contract.
+At this point DSTE has supplied the seed. It has not supplied the new ASSET
+mission target, objective, or path constraints.
 
 Validate the generated YAML mission:
 

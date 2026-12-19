@@ -11,13 +11,6 @@ The normal workflow is:
 4. Run ASSET and inspect the report.
 5. Optionally export the optimized states back to DSTE format.
 
-## DSTE handoff assumptions
-
-The DSTE export, mission file, and ASSET solver have distinct responsibilities.
-See [DSTE export requirements](docs/DSTE_EXPORT_REQUIREMENTS.md) for the
-single, complete contract: what DSTE provides, what this bridge assumes, what
-the mission file must define, and what ASSET does and does not validate.
-
 ## Requirements
 
 - Python 3.10 or newer.
@@ -29,7 +22,7 @@ ASSET and DSTE are not copied into this repository. DSTE remains licensed,
 desktop software; ASSET remains an external Python dependency.
 
 ```bash
-python -m pip install pyyaml numpy scipy matplotlib jsonschema
+python -m pip install pyyaml numpy scipy matplotlib
 python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
 python -m unittest discover -s tests -q
 python run_mission.py --dry-run
@@ -106,7 +99,8 @@ objective. Mission files may be JSON or YAML; YAML requires PyYAML.
 |---|---|
 | `run_mission.py` | Recommended mission runner for CLI or Spyder |
 | `dste_asset_cli.py` | Inspection, mission validation, plotting, export, and advanced CR3BP refinement |
-| `asset_api.py` | Fluent Python mission builder |
+| `dste_asset` | Stable Python API for trajectories, missions, and trade studies |
+| `asset_api.py` | Backward-compatible fluent Python mission builder |
 | `mission_runner.py` | Library API for executing a mission |
 | `examples/` | Checked-in starter mission and DSTE sample |
 | `docs/` | Guides and reference documentation |
@@ -156,5 +150,4 @@ data/spice/                bundled text kernels and kernel instructions
 - [Python API](docs/PYTHON_API.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [DSTE export requirements](docs/DSTE_EXPORT_REQUIREMENTS.md)
-- [Segmented trajectory schema](schemas/dste-asset-trajectory-v1.schema.json)
 - [Ephemeris continuation](docs/ephemeris_continuation.md)

@@ -13,7 +13,9 @@ MISSION = ROOT / "examples" / "mission_cr3bp_continuation.yaml"
 SEED = ROOT / "L1transfer_traj.dste.txt"
 
 
-@unittest.skipUnless(MISSION.exists() and SEED.exists(), "DSTE integration fixtures not present")
+@unittest.skipUnless(
+    MISSION.exists() and SEED.exists(), "DSTE integration fixtures not present"
+)
 class EndToEndTests(unittest.TestCase):
     def test_dste_to_asset_pipeline(self):
         """Exercise seed conversion, ASSET, plots, and DSTE export together."""
@@ -42,7 +44,9 @@ class EndToEndTests(unittest.TestCase):
             missing = [name for name in required if not (output / name).is_file()]
             self.assertEqual(missing, [])
 
-            disk_report = json.loads((output / "solution.report.json").read_text(encoding="utf-8"))
+            disk_report = json.loads(
+                (output / "solution.report.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(report["result_classification"], "CONVERGED_VALID")
             self.assertTrue(report["solver_converged"])
             self.assertEqual(disk_report["result_classification"], "CONVERGED_VALID")
