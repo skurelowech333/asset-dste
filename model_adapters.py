@@ -31,7 +31,9 @@ class RegisteredModel:
     def validate_options(self, options: Mapping[str, Any]) -> None:
         missing = [key for key in self.required_options if key not in options]
         if missing:
-            raise ValueError(f"{self.name} model requires options: {', '.join(missing)}")
+            raise ValueError(
+                f"{self.name} model requires options: {', '.join(missing)}"
+            )
 
     @property
     def native_frame(self) -> str:
@@ -60,20 +62,27 @@ class RegisteredModel:
         )
         return [[point[6], *point[:6]] for point in converter(ephemeris_frame, rows)]
 
-    def build_ode(self, ast, model, *, metadata=None, perturbation_scale=1.0):
+    def build_ode(
+        self, ast, model, *, metadata=None, trajectory_context=None,
+        perturbation_scale=1.0,
+    ):
         """Build the ASSET ODE and return (ode, lstar, tstar, frame)."""
         if self.name == "two_body":
             from mission_models import build_powered_two_body
             options = model.get("options", {})
             lstar = float(options["lstar_km"]) * 1.0e3
-            ode, tstar = build_powered_two_body(ast, float(options["mu_km3_s2"]) * 1.0e9, lstar)
+            ode, tstar = build_powered_two_body(
+                ast, float(options["mu_km3_s2"]) * 1.0e9, lstar
+            )
             return ode, lstar, tstar, None
         if self.is_ephemeris:
             from ephemeris_models import (
                 build_ephemeris_ode,
                 make_cr3bp_frame_scaled_ode,
             )
-            ode, lstar, tstar, frame = build_ephemeris_ode(ast, model, perturbation_scale)
+            ode, lstar, tstar, frame = build_ephemeris_ode(
+                ast, model, perturbation_scale
+            )
             if model.get("optimization_frame") == "cr3bp":
                 options = model["options"]
                 ode = make_cr3bp_frame_scaled_ode(
@@ -81,7 +90,9 @@ class RegisteredModel:
                     frame,
                     options["P2_mu_km3_s2"],
                     options["P1_mu_km3_s2"],
-                    lambda r, v, t: frame.CR3BPEOMs(r, v, otherAccs=[], otherEOMs=[]),
+                    lambda r, v, t: frame.CR3BPEOMs(
+                        r, v, otherAccs=[], otherEOMs=[]
+                    ),
                     lambda r, v, t: frame.EPPREOMs(
                         r, v, t,
                         ActiveAltBodies=options.get("active_alt_bodies", "All"),
@@ -93,18 +104,35 @@ class RegisteredModel:
         if self.name == "earth_moon_cr3bp":
             if metadata is None:
                 raise ValueError("CR3BP ODE construction requires seed metadata")
-            gm1 = float(metadata["GM1"].split()[0]) * 1.0e9
-            gm2 = float(metadata["GM2"].split()[0]) * 1.0e9
-            lstar = float(metadata["lstar"].split()[0]) * 1.0e3
-            return _build_cr3bp_ode(ast, gm1, gm2, lstar), lstar, math.sqrt(lstar**3 / (gm1 + gm2)), None
+            normalization = self.normalization(
+                metadata, model, trajectory_context=trajectory_context
+            )
+            gm1 = normalization["gm1"]
+            gm2 = normalization["gm2"]
+            lstar = normalization["lstar"]
+            return _build_cr3bp_ode(ast, gm1, gm2, lstar), lstar, math.sqrt(
+                lstar ** 3 / (gm1 + gm2)
+            ), None
         raise ValueError(f"no ODE builder registered for {self.name}")
 
-    def normalization(self, metadata, model):
+    def normalization(self, metadata, model, *, trajectory_context=None):
         """Return SI normalization values needed by generic phase setup."""
+        trajectory = (trajectory_context or {}).get("trajectory", {})
+        context_norm = trajectory.get("normalization") or {}
+        context_bodies = trajectory.get("bodies") or {}
         if self.name == "earth_moon_cr3bp":
-            gm1 = float(metadata["GM1"].split()[0]) * 1.0e9
-            gm2 = float(metadata["GM2"].split()[0]) * 1.0e9
-            lstar = float(metadata["lstar"].split()[0]) * 1.0e3
+            primary = context_bodies.get("primary", {})
+            secondary = context_bodies.get("secondary", {})
+            gm1_raw = primary.get("mu_km3_s2") or metadata.get("GM1")
+            gm2_raw = secondary.get("mu_km3_s2") or metadata.get("GM2")
+            lstar_raw = context_norm.get("lstar") or metadata.get("lstar")
+            if gm1_raw is None or gm2_raw is None or lstar_raw is None:
+                raise ValueError(
+                    "CR3BP normalization requires primary/secondary mu and lstar"
+                )
+            gm1 = float(str(gm1_raw).split()[0]) * 1.0e9
+            gm2 = float(str(gm2_raw).split()[0]) * 1.0e9
+            lstar = float(str(lstar_raw).split()[0]) * 1.0e3
             return {
                 "gm1": gm1,
                 "gm2": gm2,
@@ -126,10 +154,16 @@ class RegisteredModel:
                 "mu": gm2 / (gm1 + gm2) if gm2 else 0.0,
                 "tstar": math.sqrt(lstar ** 3 / (gm1 + gm2))}
 
-    def build_controlled_ode(self, ast, model, *, metadata=None):
+    def build_controlled_ode(
+        self, ast, model, *, metadata=None, trajectory_context=None
+    ):
         if self.name != "earth_moon_cr3bp":
-            raise ValueError(f"controlled CR3BP ODE is not available for {self.name}")
-        return self.build_ode(ast, model, metadata=metadata)[0]
+            raise ValueError(
+                f"controlled CR3BP ODE is not available for {self.name}"
+            )
+        return self.build_ode(
+            ast, model, metadata=metadata, trajectory_context=trajectory_context
+        )[0]
 
     def resolve_target_state(
         self,
@@ -156,7 +190,9 @@ class RegisteredModel:
             ]
         if target_type == "lunar-circular-orbit":
             if self.name != "earth_moon_cr3bp":
-                raise ValueError("lunar-circular-orbit requires earth_moon_cr3bp")
+                raise ValueError(
+                    "lunar-circular-orbit requires earth_moon_cr3bp"
+                )
             mu = self._mass_ratio(metadata)
             moon_x = 1.0 - mu
             moon_radius_nd = float(metadata["rP2"].split()[0])
@@ -211,7 +247,9 @@ def _build_cr3bp_ode(ast, gm1, gm2, lstar):
 
 
 MODEL_ADAPTERS = {
-    "earth_moon_cr3bp": RegisteredModel("earth_moon_cr3bp", False, True),
+    "earth_moon_cr3bp": RegisteredModel(
+        "earth_moon_cr3bp", False, True
+    ),
     "two_body": RegisteredModel("two_body", False, False),
     "eppr": RegisteredModel(
         "eppr",
@@ -236,4 +274,6 @@ def get_model_adapter(model_type: str) -> RegisteredModel:
         return MODEL_ADAPTERS[model_type]
     except KeyError as exc:
         supported = ", ".join(sorted(MODEL_ADAPTERS))
-        raise ValueError(f"Unsupported model {model_type!r}; supported models: {supported}") from exc
+        raise ValueError(
+            f"Unsupported model {model_type!r}; supported models: {supported}"
+        ) from exc
