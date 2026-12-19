@@ -14,7 +14,8 @@ The normal workflow is:
 ## Requirements
 
 - Python 3.10 or newer.
-- The Python packages in `environment.yaml`.
+- Install the project and its Python dependencies from the repository root
+  with `python -m pip install .` (dependencies are declared in `pyproject.toml`).
 - An ASSET Python installation for optimization.
 - A DSTE integrated-trajectory export for DSTE-backed missions.
 

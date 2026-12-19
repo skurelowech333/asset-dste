@@ -9,18 +9,25 @@ From the repository root:
 
 ```bash
 python -m pip install --upgrade pip
-python -m pip install pyyaml numpy scipy matplotlib
+python -m pip install .
+```
+
+ASSET is needed only to run an optimization. Install it separately:
+
+```bash
 python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
 ```
 
 Alternative Conda setup:
 
 ```bash
-conda env create -f environment.yaml
+conda create -n asset-dste python=3.11
 conda activate asset-dste
+python -m pip install .
 ```
 
-ASSET is external. DSTE is not installed by this repository.
+Then install ASSET separately if you plan to solve a mission. DSTE is not
+installed by this repository.
 
 If system Python is externally managed, use a virtual environment:
 
@@ -29,9 +36,11 @@ python -m venv .venv
 source .venv/bin/activate             # Linux/macOS
 # .\.venv\Scripts\Activate.ps1       # Windows PowerShell
 python -m pip install --upgrade pip
-python -m pip install pyyaml numpy scipy matplotlib
-python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
+python -m pip install .
 ```
+
+Install ASSET separately in the active environment when you need to run an
+optimization.
 
 ## 2. Verify the checkout
 

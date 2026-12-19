@@ -20,13 +20,13 @@ Run commands from the repository root.
 Install the environment from the repository setup file:
 
 ```powershell
-python -m pip install pyyaml numpy scipy matplotlib
+python -m pip install .
 python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
 ```
 
-The same commands are recorded in the root `environment.yaml`. ASSET source
-is installed as an external Python dependency; it is not bundled in this
-repository.
+Project dependencies are declared in `pyproject.toml` and installed by
+`python -m pip install .`. ASSET is installed separately as an external
+dependency; it is not bundled in this repository.
 
 Confirm the tool is available:
 

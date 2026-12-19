@@ -26,5 +26,12 @@ jobs:
         run: |
           dste-asset --help
           python -c "from dste_asset.trajectory_schema import SCHEMA_PATH; assert SCHEMA_PATH.is_file(), SCHEMA_PATH"
+      - name: Validate and dry-run example missions
+        run: |
+          for mission in examples/mission_*.yaml; do
+            echo "Checking $mission"
+            python dste_asset_cli.py validate-mission "$mission"
+            python run_mission.py --mission "$mission" --dry-run
+          done
       - name: Run unit tests
         run: python -m unittest discover -s tests -v

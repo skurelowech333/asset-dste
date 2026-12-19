@@ -1,7 +1,7 @@
 initialize:
   - run: |
       python -m pip install --upgrade pip
-      python -m pip install pyyaml numpy scipy matplotlib jsonschema
+      python -m pip install .
       python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
 
 maintenance:
