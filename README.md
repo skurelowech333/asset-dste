@@ -144,7 +144,7 @@ data/spice/                bundled text kernels and kernel instructions
 
 - [Documentation index](docs/README.md)
 - [Getting Started](docs/GETTING_STARTED.md)
-- [DSTE-to-ASSET walkthrough](docs/dste_to_asset_guide/README.md)
+- [DSTE-to-ASSET walkthrough](docs/DSTE_TO_ASSET.md)
 - [Usage examples](docs/USAGE_EXAMPLES.md)
 - [Mission schema](docs/CURRENT_SCHEMA_REQUIREMENTS.md)
 - [Python API](docs/PYTHON_API.md)

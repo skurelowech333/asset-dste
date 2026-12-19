@@ -140,7 +140,7 @@ starting point, not a mission-requirements definition.
 
 ## Next guides
 
-- [DSTE-to-ASSET walkthrough](dste_to_asset_guide/README.md)
+- [DSTE-to-ASSET walkthrough](DSTE_TO_ASSET.md)
 - [Current mission schema](CURRENT_SCHEMA_REQUIREMENTS.md)
 - [Python API](PYTHON_API.md)
 - [Usage examples](USAGE_EXAMPLES.md)

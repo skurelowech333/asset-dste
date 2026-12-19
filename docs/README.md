@@ -6,21 +6,11 @@ Follow these pages in order. They form one complete first-use path:
 
 1. [Getting Started](GETTING_STARTED.md) — install dependencies, verify the
    checkout, and run the included example.
-2. [Prepare the workspace](dste_to_asset_guide/01_prepare.md) — set up the
-   repository and confirm DSTE seed requirements.
-3. [Inspect DSTE and create a mission](dste_to_asset_guide/02_inspect_dste.md)
-   — inspect the export and generate a starter mission.
-4. [Customize the mission](dste_to_asset_guide/03_define_mission.md) — define
-   the target, constraints, and objective.
-5. [Run the pipeline](dste_to_asset_guide/04_run_pipeline.md) — perform a dry
-   run, solve, and generate outputs.
-6. [Read the outputs](dste_to_asset_guide/05_outputs.md) — identify result,
-   plot, seed, and export files.
-7. [Interpret and troubleshoot](dste_to_asset_guide/06_interpretation.md) —
-   check convergence and diagnose common problems.
+2. [DSTE to ASSET Guide](DSTE_TO_ASSET.md) — prepare the workspace, create
+   and customize a mission, run the pipeline, and interpret its outputs.
 
-When following this path, stop after each step and verify the stated outcome
-before moving to the next page.
+The DSTE to ASSET guide is a single page; verify each section's stated
+outcome as you work through it.
 
 ## Documentation by task
 

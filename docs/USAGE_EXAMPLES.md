@@ -159,5 +159,5 @@ seed paths later.
 
 - [Current schema requirements](CURRENT_SCHEMA_REQUIREMENTS.md)
 - [Python API](PYTHON_API.md)
-- [End-to-end guide](dste_to_asset_guide/README.md)
+- [End-to-end guide](DSTE_TO_ASSET.md)
 - [Architecture](ARCHITECTURE.md)
