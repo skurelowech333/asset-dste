@@ -21,77 +21,12 @@ The normal workflow is:
 ASSET and DSTE are not copied into this repository. DSTE remains licensed,
 desktop software; ASSET remains an external Python dependency.
 
-```bash
-python -m pip install pyyaml numpy scipy matplotlib
-python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
-python -m unittest discover -s tests -q
-python run_mission.py --dry-run
-```
-
-On systems that enforce externally managed Python environments, create a
-virtual environment first:
-
-```bash
-python -m venv .venv
-# Linux/macOS
-source .venv/bin/activate
-# Windows PowerShell
-# .\.venv\Scripts\Activate.ps1
-
-python -m pip install pyyaml numpy scipy matplotlib
-python -m pip install "git+https://github.com/AlabamaASRL/asset_asrl.git"
-```
-
-Conda:
-
-```bash
-conda env create -f environment.yaml
-conda activate asset-dste
-```
-
-## First run
-
-The included sample is a CR3BP DSTE trajectory and mission:
-
-```bash
-python dste_asset_cli.py inspect examples/dste_lunar_transfer.dste.txt
-
-python run_mission.py \
-  --mission examples/mission_cr3bp_continuation.yaml \
-  --output runs/cr3bp_first_run \
-  --dry-run
-```
-
-Remove `--dry-run` to call ASSET:
-
-```bash
-python run_mission.py \
-  --mission examples/mission_cr3bp_continuation.yaml \
-  --output runs/cr3bp_first_run
-```
-
-The run creates `seed.csv`, `solution.csv`, `solution.report.json`, plots,
-and a DSTE export. See [Getting Started](docs/GETTING_STARTED.md) for a
-line-by-line walkthrough.
-
-## Create a mission from your DSTE export
-
-```bash
-python dste_asset_cli.py init-from-dste \
-  path/to/trajectory.dste.txt \
-  --output mission_from_dste.yaml
-
-python dste_asset_cli.py validate-mission mission_from_dste.yaml
-
-python run_mission.py \
-  --mission mission_from_dste.yaml \
-  --output runs/mission_001
-```
-
-`init-from-dste` writes the DSTE path as an absolute seed path and adds a
-single target state from the final seed state. Edit the generated mission
-before solving to set the intended terminal state, phase, constraints, and
-objective. Mission files may be JSON or YAML; YAML requires PyYAML.
+For environment setup and the first dry run, follow
+[Getting Started](docs/GETTING_STARTED.md). For the complete DSTE-export to
+ASSET-solution workflow, use the
+[DSTE-to-ASSET walkthrough](docs/DSTE_TO_ASSET.md). The checked-in sample
+files and fixture-specific commands are cataloged in
+[Examples](examples/README.md).
 
 ## Main entry points
 

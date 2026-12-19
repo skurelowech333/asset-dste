@@ -1,5 +1,8 @@
 # ASSET-DSTE Examples
 
+This page catalogs checked-in inputs and fixture-specific notes. For general
+CLI and Python recipes, use [Usage Examples](../docs/USAGE_EXAMPLES.md).
+
 All examples use the canonical DSTE lunar transfer seed:
 
 ```text
@@ -33,40 +36,10 @@ The EPPR example requires `de440s.bsp`, `spiceypy`, and ASSET Astro support.
 See [EPPR and N-body continuation](../docs/ephemeris_continuation.md) for the
 model and continuation details.
 
-## CR3BP continuation
-
-```bash
-python run_mission.py \
-  --mission examples/mission_cr3bp_continuation.yaml
-```
-
-## Native EPPR continuation
-
-```bash
-python run_mission.py \
-  --mission examples/mission_eppr_dste_continuation.yaml
-```
-
-The EPPR example converts the seed once into the configured model frame and
-continues the perturbation scale from zero to one.
-
 ## Adaptive continuation
 
-Adaptive retries can be enabled directly in a mission file:
-
-```yaml
-continuation:
-  dynamics:
-    parameter: perturbation_scale
-    values: [0.0, 0.2, 0.5, 1.0]
-    on_failure: retry_with_smaller_step
-    min_step: 0.01
-    max_retries: 8
-```
-
-Each run writes a solution report and `run.manifest.json` beside its outputs.
-See [EPPR and N-body continuation](../docs/ephemeris_continuation.md) for
-the retry behavior and continuation settings.
+For schedule syntax, retry behavior, and run reports, see
+[EPPR and N-body continuation](../docs/ephemeris_continuation.md).
 
 ## Apollo 11 Horizons reference
 

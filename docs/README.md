@@ -26,6 +26,21 @@ outcome as you work through it.
 | Understand the trajectory file format | [Trajectory interchange v1](TRAJECTORY_INTERCHANGE_V1.md) |
 | Run the checked-in examples | [Examples](../examples/README.md) |
 
+## Source of truth
+
+- [Getting Started](GETTING_STARTED.md) is the canonical setup and first
+  dry-run procedure.
+- [DSTE to ASSET Guide](DSTE_TO_ASSET.md) is the canonical end-to-end
+  walkthrough.
+- [Usage examples](USAGE_EXAMPLES.md) is the command and API recipe
+  reference; [Examples](../examples/README.md) catalogs checked-in inputs
+  and fixture-specific notes.
+- [Current schema requirements](CURRENT_SCHEMA_REQUIREMENTS.md) defines
+  mission-file fields; use [Python API](PYTHON_API.md) for the public Python
+  interface.
+- The root [README](../README.md) is the project overview and entry-point
+  index, not a second step-by-step guide.
+
 ## Documentation conventions
 
 - Commands beginning at the repository root assume the working directory
