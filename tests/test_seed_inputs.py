@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from dste_asset_cli import read_dste, read_seed, read_seed_csv, read_seed_json
-from trajectory_schema import (
+from dste_asset.trajectory_schema import (
     CompatibilityError,
     TrajectoryModelContext,
     from_dste,

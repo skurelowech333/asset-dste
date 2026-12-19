@@ -12,14 +12,14 @@ import os
 import sys
 from pathlib import Path
 
-from mission_config import (
+from dste_asset.mission_config import (
     apply_cli_defaults,
     load_mission,
     resolve_seed_path,
     validate_mission,
     write_mission,
 )
-from asset_mission_adapter import (
+from dste_asset.asset_mission_adapter import (
     add_reference_tracking_objective,
     apply_path_constraints,
     apply_phase_boundaries,
@@ -27,15 +27,15 @@ from asset_mission_adapter import (
     link_phases,
     split_seed,
 )
-from mission_models import model_time_scale
-from ephemeris_models import convert_eppr_trajectory_to_cr3bp
-from continuation_engine import ContinuationEngine, ContinuationStage
-from model_adapters import get_model_adapter
-from provenance import build_manifest, write_manifest
+from dste_asset.mission_models import model_time_scale
+from dste_asset.ephemeris_models import convert_eppr_trajectory_to_cr3bp
+from dste_asset.continuation_engine import ContinuationEngine, ContinuationStage
+from dste_asset.model_adapters import get_model_adapter
+from dste_asset.provenance import build_manifest, write_manifest
 from analysis.metrics import trajectory_metrics
-from artifact_store import ArtifactStore
-from dste_source import read_dste
-from trajectory_schema import (
+from dste_asset.artifact_store import ArtifactStore
+from dste_asset.dste_source import read_dste
+from dste_asset.trajectory_schema import (
     SCHEMA,
     NormalizedTrajectory,
     TrajectoryModelContext,

@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 
 from dste_asset_cli import read_seed
-from mission_config import load_mission
-from trajectory_schema import validate_file
+from dste_asset.mission_config import load_mission
+from dste_asset.trajectory_schema import validate_file
 
 
 ROOT = Path(__file__).resolve().parents[1]

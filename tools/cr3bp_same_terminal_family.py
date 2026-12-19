@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dste_asset import Mission, TradeCase, TradeStudy
-from trajectory_schema import parse_document, write_document
+from dste_asset.trajectory_schema import parse_document, write_document
 
 
 MODES = {

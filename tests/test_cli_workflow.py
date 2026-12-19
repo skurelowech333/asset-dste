@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 import dste_asset_cli
-from mission_config import load_mission, validate_mission
+from dste_asset.mission_config import load_mission, validate_mission
 
 
 ROOT = Path(__file__).resolve().parents[1]

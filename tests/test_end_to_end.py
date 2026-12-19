@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mission_runner import run_mission
+from dste_asset.mission_runner import run_mission
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mission_config import (
+from dste_asset.mission_config import (
     load_mission,
     resolve_seed_path,
     validate_mission,

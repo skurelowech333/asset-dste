@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from mission_runner import run_mission as execute_mission
+from dste_asset.mission_runner import run_mission as execute_mission
 
 # ---- Settings (edit these when running from Spyder) ----------------------
 PROJECT_DIRECTORY = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()

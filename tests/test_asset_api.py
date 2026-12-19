@@ -2,8 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from asset_api import Mission
-from mission_config import load_mission
+from dste_asset.asset_api import Mission
+from dste_asset.mission_config import load_mission
 
 
 class AssetApiTests(unittest.TestCase):

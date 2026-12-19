@@ -1,7 +1,7 @@
 import unittest
 
-from asset_mission_adapter import phase_fractions, split_seed
-from mission_config import validate_mission
+from dste_asset.asset_mission_adapter import phase_fractions, split_seed
+from dste_asset.mission_config import validate_mission
 
 
 class MissionAdapterTests(unittest.TestCase):

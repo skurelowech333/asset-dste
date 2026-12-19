@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dste_asset_cli import main, read_seed
-from mission_config import load_mission, write_mission
+from dste_asset.mission_config import load_mission, write_mission
 
 
 TARGET_Y = (-0.05, -0.03, -0.01)

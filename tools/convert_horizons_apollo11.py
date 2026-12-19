@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from trajectory_schema import from_rows, validate_trajectory, write_document
+from dste_asset.trajectory_schema import from_rows, validate_trajectory, write_document
 
 
 GM1 = 398600.4418

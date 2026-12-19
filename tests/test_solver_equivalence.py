@@ -4,10 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dste_source import read_dste
-from mission_config import load_mission, write_mission
-from mission_runner import run_mission
-from trajectory_schema import from_dste, yaml
+from dste_asset.dste_source import read_dste
+from dste_asset.mission_config import load_mission, write_mission
+from dste_asset.mission_runner import run_mission
+from dste_asset.trajectory_schema import from_dste, yaml
 
 
 @unittest.skipUnless(

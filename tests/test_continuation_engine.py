@@ -1,6 +1,6 @@
 import unittest
 
-from continuation_engine import ContinuationEngine, ContinuationStage
+from dste_asset.continuation_engine import ContinuationEngine, ContinuationStage
 
 
 class ContinuationEngineTests(unittest.TestCase):

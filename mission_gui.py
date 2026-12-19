@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from dste_asset_cli import main as cli_main
-from mission_runner import run_mission
+from dste_asset.mission_runner import run_mission
 
 
 class MissionGui:

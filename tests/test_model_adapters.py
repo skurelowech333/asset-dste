@@ -1,6 +1,6 @@
 import unittest
 
-from model_adapters import MODEL_ADAPTERS, get_model_adapter
+from dste_asset.model_adapters import MODEL_ADAPTERS, get_model_adapter
 
 
 class ModelAdapterTests(unittest.TestCase):

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from provenance import build_manifest, sha256_file, write_manifest
+from dste_asset.provenance import build_manifest, sha256_file, write_manifest
 
 
 class ProvenanceTests(unittest.TestCase):
