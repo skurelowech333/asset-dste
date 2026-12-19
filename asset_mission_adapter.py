@@ -28,6 +28,11 @@ def phase_fractions(phase_specs):
 
 def split_seed(seed_rows, phase_specs):
     """Split a sampled [state, time, ...] seed at mission phase fractions."""
+    if all("start_index" in spec and "end_index" in spec for spec in phase_specs):
+        return [
+            seed_rows[int(spec["start_index"]):int(spec["end_index"]) + 1]
+            for spec in phase_specs
+        ]
     fractions = phase_fractions(phase_specs)
     last = len(seed_rows) - 1
     chunks = []
