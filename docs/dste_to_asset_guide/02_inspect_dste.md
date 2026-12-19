@@ -1,4 +1,6 @@
-# 2. Create and Validate the Mission
+# 2. Inspect DSTE and Create a Mission
+
+[Documentation index](../README.md) · [Previous: Prepare the workspace](01_prepare.md)
 
 Inspection is native to mission generation and the dry-run step. Users do
 not need a separate inspection command for the normal workflow.
@@ -22,22 +24,6 @@ mission can break, so inspect the generated path before sharing the mission.
 The solve derives the observed position envelope directly from the seed
 samples, so no metadata sidecar is required. The envelope is recorded in the
 report with `position_bound_source: trajectory_samples`.
-
-For optional standalone diagnostics, this project includes a custom
-`tools/DsteMetadataExtractor.java` parser that can create a separate analysis
-file:
-
-```powershell
-javac .\tools\DsteMetadataExtractor.java
-java -cp .\tools DsteMetadataExtractor `
-  .\examples/dste_lunar_transfer.dste.txt `
-  ".\2026 DSTE Download\dste\missionplans\patchpointsconfigfile.json" `
-  .\dste_metadata.json
-```
-
-The resulting `dste_metadata.json` is project-generated analysis metadata
-derived from the DSTE trajectory and configuration file. It is not required
-by the solver and is not a native DSTE export.
 
 For standalone diagnostics, the inspection command remains available:
 
@@ -69,3 +55,8 @@ Validate the generated YAML mission:
 ```powershell
 python .\dste_asset_cli.py validate-mission .\mission_from_dste.yaml
 ```
+
+**End of step 2:** The mission file has a valid seed path and passes the
+mission validator.
+
+**Next:** [Customize the mission](03_define_mission.md)

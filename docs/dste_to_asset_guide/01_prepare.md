@@ -1,5 +1,7 @@
 # 1. Prepare the Workspace
 
+[Documentation index](../README.md) · [Guide overview](README.md)
+
 Run commands from the repository root.
 
 Install the environment from the repository setup file:
@@ -49,3 +51,8 @@ t_nd,x_nd,y_nd,z_nd,vx_nd,vy_nd,vz_nd
 
 JSON seeds are supported by the mission reader. See
 [Current schema requirements](../CURRENT_SCHEMA_REQUIREMENTS.md).
+
+**End of step 1:** `dste_asset_cli.py --help` and `run_mission.py --help`
+should work, and the DSTE seed should be readable.
+
+**Next:** [Inspect DSTE and create a mission](02_inspect_dste.md)

@@ -1,5 +1,7 @@
 # 4. Run the Pipeline
 
+[Documentation index](../README.md) · [Previous: Customize the mission](03_define_mission.md)
+
 First perform a dry run:
 
 ```powershell
@@ -58,3 +60,8 @@ python dste_asset_cli.py solve \
   mission_from_dste.yaml \
   --output runs/mission_001
 ```
+
+**End of step 4:** The pipeline has written a solution report and output
+directory.
+
+**Next:** [Read the outputs](05_outputs.md)

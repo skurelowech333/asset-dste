@@ -1,5 +1,7 @@
 # 3. Customize the Mission
 
+[Documentation index](../README.md) · [Previous: Inspect DSTE and create a mission](02_inspect_dste.md)
+
 Edit the generated `mission_from_dste.yaml` file, or create a user-owned
 mission file. YAML is recommended for editing because it is easier to read
 and supports comments:
@@ -57,3 +59,8 @@ Supported target types in the current validator are `none`,
 `dste-terminal`, `lunar-circular-orbit`, `user-state`, and `circular-orbit`.
 The complete field contract is in
 [Current schema requirements](../CURRENT_SCHEMA_REQUIREMENTS.md).
+
+**End of step 3:** The mission explicitly defines the intended target,
+constraints, and objective, and passes validation.
+
+**Next:** [Run the pipeline](04_run_pipeline.md)

@@ -5,33 +5,19 @@ The preferred handoff is a versioned trajectory document, such as
 longer needed for the observed position envelope: the ASSET bridge calculates
 that envelope directly from the trajectory samples.
 
-## Current Custom Parser
+## Current Legacy Text Export
 
-Until DSTE provides the versioned document natively, the repository includes
-`tools/DsteMetadataExtractor.java`. It reads the DSTE trajectory and the DSTE
-patch-points configuration file, then writes derived metadata for analysis:
+Until DSTE provides the versioned document natively, the bridge reads legacy
+integrated-trajectory text exports. Inspect the export with:
 
 ```powershell
-javac .\tools\DsteMetadataExtractor.java
-java -cp .\tools DsteMetadataExtractor `
-  .\examples/dste_lunar_transfer.dste.txt `
-  ".\2026 DSTE Download\dste\missionplans\patchpointsconfigfile.json" `
-  .\dste_metadata.json
+python .\dste_asset_cli.py inspect `
+  .\examples/dste_lunar_transfer.dste.txt
 ```
 
-This custom parser collects trajectory statistics for the integration:
-
-- sample count and time range;
-- `GM1`, `GM2`, `lstar`, and `rP2`;
-- observed position, radius, and velocity envelopes;
-- Jacobi statistics; and
-- configuration tolerances copied from the supplied DSTE JSON.
-
-The parser labels observed bounds as inferred from the completed trajectory.
-It does not claim that those bounds were enforced by DSTE.
-
-The generated metadata remains an optional analysis artifact. It is not
-required by the solver and is not used to configure position bounds.
+The inspection reports metadata and trajectory statistics. It does not
+claim that observed bounds were enforced by DSTE, and it is not required for
+the normal mission-generation pipeline.
 
 ## Position envelope
 

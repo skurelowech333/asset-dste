@@ -3,14 +3,22 @@
 This guide follows one trajectory from a DSTE export to an ASSET solution,
 plots, reports, and an optional DSTE-compatible export.
 
-Follow the chunks in order:
+**New to DSTE-ASSET? Start with [Getting Started](../GETTING_STARTED.md), then
+use this guide for the full export-to-export workflow.**
 
-1. [Prepare the workspace](01_prepare.md)
-2. [Create and validate the mission](02_inspect_dste.md)
-3. [Customize the mission definition](03_define_mission.md)
-4. [Run the optimization](04_run_pipeline.md)
-5. [Read plots and outputs](05_outputs.md)
-6. [Interpret and troubleshoot](06_interpretation.md)
+## Follow the guide in order
+
+| Step | Goal | Outcome |
+|---|---|---|
+| [1. Prepare the workspace](01_prepare.md) | Install tools and verify the inputs | A working environment and readable DSTE seed |
+| [2. Inspect DSTE and create a mission](02_inspect_dste.md) | Inspect the export and generate a starter mission | A validated mission YAML or JSON file |
+| [3. Customize the mission](03_define_mission.md) | Define mission intent | Target, constraints, and objective values |
+| [4. Run the pipeline](04_run_pipeline.md) | Dry-run and solve | ASSET solution and generated output files |
+| [5. Read the outputs](05_outputs.md) | Locate and distinguish each result | A clear understanding of plots, reports, and exports |
+| [6. Interpret and troubleshoot](06_interpretation.md) | Validate the numerical result | A convergence and feasibility interpretation |
+
+Do not skip from step 1 directly to step 4: the mission file in step 2 and
+its target/constraints in step 3 determine what the solver tries to achieve.
 
 ## Fastest verified path
 

@@ -1,5 +1,7 @@
 # 5. Read the Outputs
 
+[Documentation index](../README.md) · [Previous: Run the pipeline](04_run_pipeline.md)
+
 A completed DSTE-backed run contains:
 
 ```text
@@ -51,3 +53,8 @@ Before plotting or exporting, open `solution.report.json` and check:
 
 `solution_dense.csv` is interpolation for display and analysis. It is not an
 additional ASSET collocation solution.
+
+**End of step 5:** You can identify the seed, solved trajectory, report,
+plots, and DSTE export in the output directory.
+
+**Next:** [Interpret and troubleshoot](06_interpretation.md)

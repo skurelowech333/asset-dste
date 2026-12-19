@@ -1,5 +1,7 @@
 # 6. Interpret and Troubleshoot
 
+[Documentation index](../README.md) · [Previous: Read the outputs](05_outputs.md)
+
 Always check solver status and residual together:
 
 ```json
@@ -71,3 +73,6 @@ control units before changing solver settings.
 7. Review continuation-stage deviation.
 8. Treat fuel, collision, and vehicle constraints as unverified unless
    explicitly modeled and checked.
+
+**Next for more detail:** [Current mission schema](../CURRENT_SCHEMA_REQUIREMENTS.md),
+[Python API](../PYTHON_API.md), or [Usage examples](../USAGE_EXAMPLES.md).
