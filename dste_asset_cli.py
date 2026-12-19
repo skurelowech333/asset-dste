@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import json
 import math
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -34,47 +34,26 @@ from model_adapters import get_model_adapter
 from provenance import build_manifest, write_manifest
 from analysis.metrics import trajectory_metrics
 from artifact_store import ArtifactStore
+from dste_source import read_dste
 from trajectory_schema import (
+    SCHEMA,
+    NormalizedTrajectory,
+    TrajectoryModelContext,
     from_dste,
     parse_document,
     to_rows,
+    validate_document,
     validate_file,
-    validate_trajectory,
+    validate_model_compatibility,
+    resolve_model_context,
     write_document,
 )
 
-
-def read_dste(path: Path):
-    lines = path.read_text(encoding="utf-8-sig").splitlines()
-    metadata = {}
-    rows = []
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        if "=" in line and not re.match(r"^[+-]?[\d.]", line):
-            key, value = line.split("=", 1)
-            metadata[key.strip()] = value.strip()
-        elif re.match(r"^[+-]?[\d.]", line):
-            values = [float(v) for v in line.replace(",", " ").split()]
-            if len(values) != 7:
-                raise ValueError(f"Expected 7 values in trajectory row; got {len(values)}")
-            rows.append(values)
-
-    required = ("GM1", "GM2", "lstar", "regime")
-    missing = [key for key in required if key not in metadata]
-    if not rows:
-        raise ValueError("No trajectory state rows were found")
-    if missing:
-        raise ValueError(f"Missing required DSTE metadata: {', '.join(missing)}")
-    times = [row[0] for row in rows]
-    if not all(math.isfinite(v) for row in rows for v in row):
-        raise ValueError("Trajectory contains non-finite values")
-    if len(times) < 2 or not all(a < b for a, b in zip(times, times[1:])):
-        raise ValueError("Trajectory time must be strictly increasing")
-    if metadata["regime"].upper() != "P2;TYPE=CR3BP":
-        raise ValueError(f"This example supports P2 CR3BP only; got {metadata['regime']}")
-    return metadata, rows
+UA_CRIMSON = "#9E1B32"
+UA_CRIMSON_DARK = "#6B1222"
+UA_CRIMSON_LIGHT = "#C96A7A"
+UA_CHARCOAL = "#252525"
+UA_GRID = "#E8D5D9"
 
 
 def read_seed_csv(path: Path):
@@ -83,19 +62,25 @@ def read_seed_csv(path: Path):
         required = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
         if not reader.fieldnames or any(name not in reader.fieldnames for name in required):
             raise ValueError(f"Seed CSV must include columns: {', '.join(required)}")
-        rows = [[float(row[name]) for name in required] for row in reader]
-    validate_seed_rows(rows, "CSV")
-    return {}, rows
+        rows = [
+            [float(row[name]) for name in required]
+            for row in reader
+        ]
+    return {}, _validate_seed_rows(rows, "Seed CSV")
 
 
-def read_seed_json(path: Path):
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(data, dict) and data.get("schema") == "dste-asset-trajectory-v1":
-        return to_rows(validate_trajectory(data))
+def _validate_seed_rows(rows, label="Seed"):
+    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
+        raise ValueError(f"{label} time must be strictly increasing")
+    return rows
+
+
+def _read_legacy_json_rows(data):
     if isinstance(data, dict) and "trajectory" in data:
         data = data["trajectory"]
     if not isinstance(data, list):
         raise ValueError("Seed JSON must contain a trajectory list")
+
     names = ("t_nd", "x_nd", "y_nd", "z_nd", "vx_nd", "vy_nd", "vz_nd")
     rows = []
     for item in data:
@@ -105,14 +90,31 @@ def read_seed_json(path: Path):
             rows.append([float(value) for value in item])
         else:
             raise ValueError("Each JSON seed row must contain seven values")
-    validate_seed_rows(rows, "JSON")
-    return {}, rows
+    return _validate_seed_rows(rows, "Seed JSON")
 
 
-def read_seed_yaml(path: Path):
+def _read_versioned_trajectory(document, mission=None):
+    """Validate a v1 document and convert it to the solver row contract."""
+    model = document.get("model", {}) if isinstance(document, dict) else {}
+    formal_fields = {"epoch", "units", "normalization", "bodies", "dynamics"}
+    formal = isinstance(model, dict) and formal_fields.issubset(model)
+    document = validate_document(document, formal=formal)
+    if mission:
+        validate_model_compatibility(document, mission.get("model", {}))
+    trajectory = NormalizedTrajectory.from_document(document)
+    return trajectory.metadata, [list(row) for row in trajectory.rows]
+
+
+def read_seed_json(path: Path, mission=None):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and data.get("schema") == SCHEMA:
+        return _read_versioned_trajectory(data, mission)
+    return {}, _read_legacy_json_rows(data)
+
+
+def read_seed_yaml(path: Path, mission=None):
     """Read the versioned YAML trajectory interchange document."""
-    document = parse_document(path)
-    return to_rows(validate_trajectory(document))
+    return _read_versioned_trajectory(parse_document(path), mission)
 
 
 def read_seed(path: Path, mission=None):
@@ -120,16 +122,48 @@ def read_seed(path: Path, mission=None):
     if seed_format in {"csv", "native_csv"} or path.suffix.lower() == ".csv":
         return read_seed_csv(path)
     if seed_format in {"yaml", "yml"} or path.suffix.lower() in {".yaml", ".yml"}:
-        return read_seed_yaml(path)
+        return read_seed_yaml(path, mission)
     if seed_format in {"json", "native_json"} or path.suffix.lower() == ".json":
-        return read_seed_json(path)
+        return read_seed_json(path, mission)
     return read_dste(path)
 
 
-def validate_seed_rows(rows, source):
-    """Validate shared seed-row requirements."""
-    if len(rows) < 2 or not all(a[0] < b[0] for a, b in zip(rows, rows[1:])):
-        raise ValueError(f"Seed {source} time must be strictly increasing")
+def resolve_seed_model_context(path: Path, mission, metadata, rows):
+    """Resolve trajectory model metadata without changing the seed API."""
+    document = None
+    if path.suffix.lower() in {".json", ".yaml", ".yml"}:
+        candidate = parse_document(path)
+        if isinstance(candidate, dict) and candidate.get("schema") == SCHEMA:
+            document = validate_document(candidate, formal=True)
+    if document is None and metadata.get("regime"):
+        document = from_dste(metadata, [rows[0], rows[-1]])
+    if document is None:
+        return None
+    segments = document.get("segments", [])
+    for left, right in zip(segments, segments[1:]):
+        continuity = left.get("continuity_to_next", {})
+        left_sample = left["samples"][-1]
+        right_sample = right["samples"][0]
+        if continuity.get("position", "continuous") == "continuous":
+            if any(abs(a - b) > 1.0e-8 for a, b in zip(
+                left_sample["state"][:3], right_sample["state"][:3]
+            )):
+                raise ValueError(
+                    f"Position discontinuity at segment boundary "
+                    f"{left['id']} -> {right['id']}"
+                )
+        if continuity.get("velocity", "continuous") == "continuous":
+            if any(abs(a - b) > 1.0e-8 for a, b in zip(
+                left_sample["state"][3:], right_sample["state"][3:]
+            )):
+                raise ValueError(
+                    f"Velocity discontinuity at segment boundary "
+                    f"{left['id']} -> {right['id']}"
+                )
+    context = TrajectoryModelContext.from_document(document)
+    resolved = resolve_model_context(context, mission.get("model", {}))
+    resolved["segments"] = document.get("segments", [])
+    return resolved
 
 
 def seed_summary(metadata, rows):
@@ -192,31 +226,141 @@ def plot_trajectory_command(args):
         raise RuntimeError("Plotting requires matplotlib") from exc
 
     metadata, rows = read_seed(args.input)
-    if len(rows) < 2:
+    segment_rows = [rows]
+    trajectory_document = None
+    if args.input.suffix.lower() in {".yaml", ".yml", ".json"}:
+        candidate = parse_document(args.input)
+        if isinstance(candidate, dict) and candidate.get("schema") == SCHEMA:
+            document = validate_document(candidate, formal=True)
+            trajectory_document = document
+            segment_rows = [
+                [
+                    [sample["t"], *sample["state"], *sample.get("control", [])]
+                    for sample in segment["samples"]
+                ]
+                for segment in document["segments"]
+            ]
+    if len(rows) < 2 or any(len(segment) < 2 for segment in segment_rows):
         raise ValueError("Trajectory must contain at least two samples")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     time = [row[0] for row in rows]
     xyz = [[row[index] for row in rows] for index in (1, 2, 3)]
+    segment_colors = (
+        UA_CRIMSON,
+        UA_CRIMSON_DARK,
+        UA_CRIMSON_LIGHT,
+        UA_CHARCOAL,
+    )
+    time_min, time_max = time[0], time[-1]
+    time_span = max(time_max - time_min, 1.0)
+    time_colors = plt.get_cmap("Reds")
 
-    figure = plt.figure(figsize=(13, 5.5), constrained_layout=True)
+    figure = plt.figure(
+        figsize=(13, 5.5), constrained_layout=True, facecolor="white"
+    )
     axis_3d = figure.add_subplot(1, 2, 1, projection="3d")
-    axis_3d.plot(*xyz, color="#2166ac", linewidth=1.1)
-    axis_3d.scatter(*[values[0] for values in xyz], color="#2ca25f", s=24)
-    axis_3d.scatter(*[values[-1] for values in xyz], color="#d6604d", s=24)
+    for index, segment in enumerate(segment_rows):
+        segment_xyz = [[row[axis] for row in segment] for axis in (1, 2, 3)]
+        label = f"segment {index + 1}"
+        axis_3d.plot(
+            *segment_xyz,
+            color=segment_colors[index % len(segment_colors)],
+            linewidth=1.7,
+            label=label,
+        )
+        axis_3d.scatter(
+            [row[1] for row in segment],
+            [row[2] for row in segment],
+            [row[3] for row in segment],
+            c=[(row[0] - time_min) / time_span for row in segment],
+            cmap=time_colors,
+            vmin=0.0,
+            vmax=1.0,
+            s=10,
+            alpha=0.65,
+        )
+    axis_3d.scatter(
+        *[values[0] for values in xyz],
+        color=UA_CHARCOAL,
+        edgecolors="white",
+        linewidths=0.8,
+        s=34,
+        label="start",
+    )
+    axis_3d.scatter(
+        *[values[-1] for values in xyz],
+        color=UA_CRIMSON,
+        edgecolors="white",
+        linewidths=0.8,
+        s=42,
+        label="end",
+    )
+    if len(segment_rows) > 1:
+        axis_3d.legend(loc="best")
     axis_3d.set_xlabel("x")
     axis_3d.set_ylabel("y")
     axis_3d.set_zlabel("z")
-    axis_3d.set_title("Trajectory reader output")
+    axis_3d.set_title(
+        "Trajectory reader output", color=UA_CRIMSON_DARK, fontweight="bold"
+    )
 
     axis_xy = figure.add_subplot(1, 2, 2)
-    axis_xy.plot(xyz[0], xyz[1], color="#2166ac", linewidth=1.1)
-    axis_xy.scatter([xyz[0][0]], [xyz[1][0]], color="#2ca25f", s=24, label="start")
-    axis_xy.scatter([xyz[0][-1]], [xyz[1][-1]], color="#d6604d", s=24, label="end")
+    for index, segment in enumerate(segment_rows):
+        axis_xy.plot(
+            [row[1] for row in segment],
+            [row[2] for row in segment],
+            color=segment_colors[index % len(segment_colors)],
+            linewidth=1.7,
+            label=f"segment {index + 1}",
+        )
+        axis_xy.scatter(
+            [row[1] for row in segment],
+            [row[2] for row in segment],
+            c=[(row[0] - time_min) / time_span for row in segment],
+            cmap=time_colors,
+            vmin=0.0,
+            vmax=1.0,
+            s=18,
+            alpha=0.75,
+        )
+    if trajectory_document:
+        bodies = trajectory_document["model"].get("bodies", {})
+        primary = bodies.get("primary", {}).get("mu_km3_s2")
+        secondary = bodies.get("secondary", {}).get("mu_km3_s2")
+        if primary and secondary:
+            mu = float(secondary) / (float(primary) + float(secondary))
+            axis_xy.scatter(
+                [-mu], [0.0], color=UA_CHARCOAL, s=90, marker="o",
+                edgecolors="white", linewidths=0.8, label="Earth",
+            )
+            axis_xy.scatter(
+                [1.0 - mu], [0.0], color=UA_CRIMSON_LIGHT, s=70, marker="o",
+                edgecolors="white", linewidths=0.8, label="Moon",
+            )
+    axis_xy.scatter(
+        [xyz[0][0]], [xyz[1][0]], color=UA_CHARCOAL, s=34,
+        edgecolors="white", linewidths=0.8, label="start",
+    )
+    axis_xy.scatter(
+        [xyz[0][-1]], [xyz[1][-1]], color=UA_CRIMSON, s=42,
+        edgecolors="white", linewidths=0.8, label="end",
+    )
     axis_xy.set_xlabel("x")
     axis_xy.set_ylabel("y")
-    axis_xy.set_title(f"Planar projection ({len(time)} samples)")
+    axis_xy.set_title(
+        f"Planar projection ({len(time)} samples)",
+        color=UA_CRIMSON_DARK,
+        fontweight="bold",
+    )
+    if len(segment_rows) > 1:
+        axis_xy.legend(loc="best")
+    sm = plt.cm.ScalarMappable(
+        cmap=time_colors, norm=plt.Normalize(vmin=time_min, vmax=time_max)
+    )
+    sm.set_array([])
+    figure.colorbar(sm, ax=axis_xy, pad=0.02, label="time (nd)")
     axis_xy.axis("equal")
-    axis_xy.grid(alpha=0.25)
+    axis_xy.grid(color=UA_GRID, linewidth=0.8, alpha=0.9)
     axis_xy.legend()
 
     output = args.output_dir / "trajectory_reader_output.png"
@@ -226,6 +370,7 @@ def plot_trajectory_command(args):
         "input": str(args.input),
         "output": str(output),
         "samples": len(rows),
+        "segments": len(segment_rows),
         "metadata": metadata,
     }, indent=2))
 
@@ -271,7 +416,9 @@ def solve_command(args):
         "time_span_nd": [rows[0][0], rows[-1][0]],
         "state_min_nd": [min(row[index] for row in rows) for index in range(1, 7)],
         "state_max_nd": [max(row[index] for row in rows) for index in range(1, 7)],
-        "recommended_position_bound_nd": max(max(abs(row[index]) for row in rows) for index in range(1, 4)) * 1.1,
+        "recommended_position_bound_nd": max(
+            max(abs(row[index]) for row in rows) for index in range(1, 4)
+        ) * 1.1,
         "dry_run": args.dry_run,
     }
     summary["position_bound_source"] = "trajectory_samples"
@@ -473,19 +620,32 @@ def plot_comparison(args):
 
     mission = load_mission(args.mission) if args.mission else None
     dste_metadata, dste_rows = read_seed(args.dste, mission)
+    if args.dste.suffix.lower() in {".yaml", ".yml", ".json"}:
+        document = parse_document(args.dste)
+        if isinstance(document, dict) and document.get("schema") == SCHEMA:
+            dste_metadata = dict(dste_metadata)
+            dste_metadata["trajectory_context"] = {
+                "trajectory": document["model"]
+            }
     frame_label = "DSTE seed"
-    ephemeris_plot = bool(mission and mission.get("model", {}).get("type") in {"eppr", "nbody"})
+    ephemeris_plot = bool(
+        mission and mission.get("model", {}).get("type") in {"eppr", "nbody"}
+    )
     if ephemeris_plot:
         model_seed = args.asset.parent / "seed_model_frame.csv"
         if not model_seed.is_file():
-            raise ValueError(f"Missing model-frame seed for ephemeris plot: {model_seed}")
+            raise ValueError(
+                f"Missing model-frame seed for ephemeris plot: {model_seed}"
+            )
         _, dste_rows = read_asset_csv(model_seed)
         frame_label = "DSTE seed (model frame)"
     asset_columns, asset_rows = read_asset_csv(args.asset)
     plotted_asset_rows = asset_rows
     if args.smooth_samples > len(asset_rows):
         try:
-            plotted_asset_rows = resample_asset_history(asset_columns, asset_rows, args.smooth_samples)
+            plotted_asset_rows = resample_asset_history(
+                asset_columns, asset_rows, args.smooth_samples
+            )
         except ImportError:
             print("SciPy unavailable; plotting raw ASSET nodes", file=sys.stderr)
     output_dir = args.output_dir
@@ -496,12 +656,12 @@ def plot_comparison(args):
     asset_time = [row[0] for row in plotted_asset_rows]
     asset_xyz = [[row[index] for row in plotted_asset_rows] for index in (1, 2, 3)]
 
-    fig = plt.figure(figsize=(13, 5.5), constrained_layout=True)
+    fig = plt.figure(figsize=(13, 5.5), constrained_layout=True, facecolor="white")
     ax3d = fig.add_subplot(1, 2, 1, projection="3d")
-    ax3d.plot(*dste_xyz, color="#2166ac", linewidth=1.0, label=frame_label)
-    ax3d.plot(*asset_xyz, color="#d6604d", linewidth=2.0, label="ASSET refined")
-    ax3d.scatter(*[values[0] for values in dste_xyz], color="#2166ac", s=18)
-    ax3d.scatter(*[values[-1] for values in asset_xyz], color="#d6604d", s=24)
+    ax3d.plot(*dste_xyz, color=UA_CRIMSON, linewidth=1.4, label=frame_label)
+    ax3d.plot(*asset_xyz, color=UA_CHARCOAL, linewidth=2.0, label="ASSET refined")
+    ax3d.scatter(*[values[0] for values in dste_xyz], color=UA_CRIMSON, s=18)
+    ax3d.scatter(*[values[-1] for values in asset_xyz], color=UA_CHARCOAL, s=24)
     ax3d.set_xlabel("x (nd)")
     ax3d.set_ylabel("y (nd)")
     ax3d.set_zlabel("z (nd)")
@@ -509,12 +669,12 @@ def plot_comparison(args):
     ax3d.legend()
 
     axxy = fig.add_subplot(1, 2, 2)
-    axxy.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label=frame_label)
-    axxy.plot(asset_xyz[0], asset_xyz[1], color="#d6604d", linewidth=2.0, label="ASSET refined")
+    axxy.plot(dste_xyz[0], dste_xyz[1], color=UA_CRIMSON, linewidth=1.4, label=frame_label)
+    axxy.plot(asset_xyz[0], asset_xyz[1], color=UA_CHARCOAL, linewidth=2.0, label="ASSET refined")
     axxy.set_xlabel("x (nd)")
     axxy.set_ylabel("y (nd)")
     axxy.set_title("Planar projection")
-    axxy.grid(alpha=0.25)
+    axxy.grid(color=UA_GRID, linewidth=0.8, alpha=0.9)
     axxy.axis("equal")
     axxy.legend()
     ax3d.set_title("Ephemeris-frame trajectory" if ephemeris_plot else "Rotating-frame trajectory")
@@ -527,6 +687,10 @@ def plot_comparison(args):
         gm1 = dste_metadata.get("GM1")
         gm2 = dste_metadata.get("GM2")
         r_p2 = dste_metadata.get("rP2")
+        trajectory = dste_metadata.get("trajectory_context", {}).get(
+            "trajectory", {}
+        )
+        bodies = trajectory.get("bodies") or model.get("bodies", {})
         if gm1 is None:
             gm1 = bodies.get("primary", {}).get("mu_km3_s2")
         if gm2 is None:
@@ -534,27 +698,28 @@ def plot_comparison(args):
         source_metadata = dste_metadata.get("source_metadata", {})
         if r_p2 is None:
             r_p2 = source_metadata.get("rP2")
-        if gm1 is None or gm2 is None or r_p2 is None:
+        if gm1 is None or gm2 is None:
             raise ValueError(
-                "Comparison plot requires GM1, GM2, and rP2 metadata "
+                "Comparison plot requires primary and secondary gravitational "
+                "parameters "
                 "from a DSTE or versioned trajectory input"
             )
         gm1 = float(str(gm1).split()[0])
         gm2 = float(str(gm2).split()[0])
         moon_x = 1.0 - gm2 / (gm1 + gm2)
-        moon_radius = float(str(r_p2).split()[0])
-        zoom_half_width = max(0.08, 20.0 * moon_radius)
+        moon_radius = float(str(r_p2).split()[0]) if r_p2 is not None else None
+        zoom_half_width = max(0.08, 20.0 * moon_radius) if moon_radius else 0.08
         fig, axis = plt.subplots(figsize=(7, 7), constrained_layout=True)
-        axis.plot(dste_xyz[0], dste_xyz[1], color="#2166ac", linewidth=1.0, label=frame_label)
-        axis.plot(asset_xyz[0], asset_xyz[1], color="#d6604d", linewidth=2.0, label="ASSET refined")
-        axis.scatter([moon_x], [0.0], color="#555555", s=70, marker="o", label="Secondary body")
+        axis.plot(dste_xyz[0], dste_xyz[1], color=UA_CRIMSON, linewidth=1.4, label=frame_label)
+        axis.plot(asset_xyz[0], asset_xyz[1], color=UA_CHARCOAL, linewidth=2.0, label="ASSET refined")
+        axis.scatter([moon_x], [0.0], color=UA_CRIMSON_LIGHT, s=70, marker="o", label="Secondary body")
         axis.set_xlim(moon_x - zoom_half_width, moon_x + zoom_half_width)
         axis.set_ylim(-zoom_half_width, zoom_half_width)
         axis.set_aspect("equal")
         axis.set_xlabel("x (nd)")
         axis.set_ylabel("y (nd)")
         axis.set_title("Secondary-body vicinity")
-        axis.grid(alpha=0.25)
+        axis.grid(color=UA_GRID, linewidth=0.8, alpha=0.9)
         axis.legend()
         fig.savefig(output_dir / "secondary_body_zoom.png", dpi=180)
         plt.close(fig)
@@ -562,10 +727,10 @@ def plot_comparison(args):
     fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True, constrained_layout=True)
     labels = ("x", "y", "z")
     for index, (axis, label) in enumerate(zip(axes, labels)):
-        axis.plot(dste_time, dste_xyz[index], color="#2166ac", linewidth=1.0, label=frame_label)
-        axis.plot(asset_time, asset_xyz[index], color="#d6604d", linewidth=2.0, label="ASSET refined")
+        axis.plot(dste_time, dste_xyz[index], color=UA_CRIMSON, linewidth=1.4, label=frame_label)
+        axis.plot(asset_time, asset_xyz[index], color=UA_CHARCOAL, linewidth=2.0, label="ASSET refined")
         axis.set_ylabel(f"{label} (nd)")
-        axis.grid(alpha=0.25)
+        axis.grid(color=UA_GRID, linewidth=0.8, alpha=0.9)
     axes[0].legend()
     axes[-1].set_xlabel("time (nd)")
     fig.suptitle("Position history comparison")
@@ -582,11 +747,17 @@ def plot_comparison(args):
     if all(name in asset_columns for name in controls):
         fig, axis = plt.subplots(figsize=(11, 4.5), constrained_layout=True)
         for index, name in enumerate(controls, start=7):
-            axis.plot(asset_time, [row[index] for row in plotted_asset_rows], label=name)
+            axis.plot(
+                asset_time,
+                [row[index] for row in plotted_asset_rows],
+                color=(UA_CRIMSON if index == 7 else UA_CRIMSON_LIGHT if index == 8 else UA_CHARCOAL),
+                linewidth=1.7,
+                label=name,
+            )
         axis.set_xlabel("time (nd)")
         axis.set_ylabel("control acceleration (nd)")
         axis.set_title("ASSET control history")
-        axis.grid(alpha=0.25)
+        axis.grid(color=UA_GRID, linewidth=0.8, alpha=0.9)
         axis.legend()
         fig.savefig(output_dir / "asset_controls.png", dpi=180)
         plt.close(fig)
@@ -606,6 +777,13 @@ def plot_comparison(args):
 def optimize(args):
     mission = load_mission(args.mission) if args.mission else None
     metadata, rows = read_seed(args.input, mission)
+    trajectory_context = (
+        resolve_seed_model_context(args.input, mission, metadata, rows)
+        if mission else None
+    )
+    if trajectory_context:
+        metadata = dict(metadata)
+        metadata["trajectory_context"] = trajectory_context
     observed_position_bound = observed_position_bound_from_rows(rows)
 
     # Support an isolated Windows --target install stored next to this script.
@@ -648,7 +826,9 @@ def optimize(args):
         ]
     vf = ast.VectorFunctions
     oc = ast.OptimalControl
-    normalization = model_adapter.normalization(metadata, model)
+    normalization = model_adapter.normalization(
+        metadata, model, trajectory_context=trajectory_context
+    )
     gm1 = normalization["gm1"]
     gm2 = normalization["gm2"]
     lstar = normalization["lstar"]
@@ -657,18 +837,29 @@ def optimize(args):
     if model_adapter.name != "earth_moon_cr3bp":
         ode, model_lstar, tstar, ephemeris_frame = model_adapter.build_ode(
             ast, model, metadata=metadata,
+            trajectory_context=trajectory_context,
             perturbation_scale=getattr(args, "perturbation_scale", 1.0),
         )
     else:
-        ode = model_adapter.build_controlled_ode(ast, model, metadata=metadata) if args.target in (
+        ode = model_adapter.build_controlled_ode(
+            ast, model, metadata=metadata, trajectory_context=trajectory_context
+        ) if args.target in (
             "lunar-circular-orbit", "dste-terminal", "user-state",
             "circular-orbit",
         ) else CR3BP(gm1, gm2, lstar)
         model_lstar, tstar = lstar, normalization["tstar"]
 
+    seed_controls = bool(rows and len(rows[0]) == 10)
     rows_for_model = rows
     if ephemeris_model:
-        rows_for_model = model_adapter.prepare_seed(rows, model, model.get("seed_frame", "cr3bp"), ephemeris_frame)
+        if seed_controls:
+            raise ValueError(
+                "Embedded controls cannot currently be transformed into the "
+                "selected ephemeris model frame"
+            )
+        rows_for_model = model_adapter.prepare_seed(
+            rows, model, model.get("seed_frame", "cr3bp"), ephemeris_frame
+        )
     target_state = None
     if args.target == "user-state":
         if not mission:
@@ -678,7 +869,10 @@ def optimize(args):
         ]
     if args.target in ("lunar-circular-orbit", "dste-terminal", "user-state", "circular-orbit"):
         if model["type"] == "earth_moon_cr3bp":
-            ode = model_adapter.build_controlled_ode(ast, model, metadata=metadata)
+            ode = model_adapter.build_controlled_ode(
+                ast, model, metadata=metadata,
+                trajectory_context=trajectory_context,
+            )
         if target_state is None:
             target_options = (
                 mission.get("target", {}).get("options", {})
@@ -698,7 +892,18 @@ def optimize(args):
     # ASSET phase inputs are [six states, time, controls, ODE parameters].
     # Keeping the original DSTE time values here is important: it fixes the
     # duration of the handoff and lets ASSET interpolate the seed onto its mesh.
-    guess = [[*row[1:], row[0]] + ([0.0, 0.0, 0.0] if target_state is not None else []) for row in rows_for_model]
+    guess = [
+        [
+            *row[1:7],
+            row[0],
+            *(
+                row[7:10] if seed_controls else [0.0, 0.0, 0.0]
+            ),
+        ]
+        if target_state is not None
+        else [*row[1:7], row[0]]
+        for row in rows_for_model
+    ]
     seed_guess = guess
     solver_status = {"converged": True, "flags": []}
 
@@ -735,7 +940,10 @@ def optimize(args):
             if args.time_objective_weight:
                 phase.addDeltaTimeObjective(args.time_objective_weight)
             if args.fuel_objective_weight:
-                phase.addIntegralObjective(args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12), [7, 8, 9])
+                phase.addIntegralObjective(
+                    args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12),
+                    [7, 8, 9]
+                )
             if args.seed_tracking_weight > 0:
                 add_reference_tracking_objective(
                     phase,
@@ -758,6 +966,22 @@ def optimize(args):
         """Solve mission phases linked at their state/time boundaries."""
         mission = load_mission(args.mission)
         phase_defs = mission["phases"]
+        trajectory_segments = trajectory_context.get("segments", []) if trajectory_context else []
+        if len(phase_defs) == 1 and len(trajectory_segments) > 1:
+            boundaries = []
+            total = len(rows_for_model) - 1
+            cursor = 0
+            for segment_index, segment in enumerate(trajectory_segments):
+                start_index = cursor
+                end_index = cursor + len(segment["samples"]) - 1
+                cursor += len(segment["samples"])
+                boundary = dict(phase_defs[0])
+                boundary["name"] = segment["id"]
+                boundary["start_index"] = start_index
+                boundary["end_index"] = end_index
+                boundary["continuity_to_next"] = segment.get("continuity_to_next", {})
+                boundaries.append(boundary)
+            phase_defs = boundaries
         phase_count = len(phase_defs)
         chunks = split_seed(guess, phase_defs)
 
@@ -792,7 +1016,10 @@ def optimize(args):
             if args.time_objective_weight:
                 phase.addDeltaTimeObjective(args.time_objective_weight)
             if args.fuel_objective_weight:
-                phase.addIntegralObjective(args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12), [7, 8, 9])
+                phase.addIntegralObjective(
+                    args.fuel_objective_weight * vf.sqrt(u.squared_norm() + 1.0e-12),
+                    [7, 8, 9]
+                )
             if args.seed_tracking_weight > 0:
                 add_reference_tracking_objective(
                     phase,
@@ -806,7 +1033,25 @@ def optimize(args):
         problem = oc.OptimalControlProblem()
         for phase in phases:
             problem.addPhase(phase)
-        link_phases(problem, phases)
+        if trajectory_segments and len(phase_defs) == len(trajectory_segments):
+            for index, (left, right) in enumerate(zip(phases, phases[1:])):
+                continuity = phase_defs[index].get("continuity_to_next", {})
+                variables = [6]
+                if continuity.get("position", "continuous") == "continuous":
+                    variables.extend((0, 1, 2))
+                if continuity.get("velocity", "continuous") == "continuous":
+                    variables.extend((3, 4, 5))
+                problem.addForwardLinkEqualCon(left, right, variables)
+                for event in phase_defs[index].get("events", []):
+                    if event["type"] == "impulsive_delta_v":
+                        before = left.returnTraj()[-1][3:6]
+                        after = [
+                            before[i] + event["delta_v"][i] for i in range(3)
+                        ]
+                        left.addBoundaryValue("Back", [3, 4, 5], before)
+                        right.addBoundaryValue("Front", [3, 4, 5], after)
+        else:
+            link_phases(problem, phases)
         if args.adaptive_mesh:
             problem.setAdaptiveMesh(True, True)
         problem.optimizer.set_PrintLevel(0)
@@ -823,9 +1068,11 @@ def optimize(args):
             combined.extend(trajectory if index == 0 else trajectory[1:])
         return combined
 
-    initial_position_bound = observed_position_bound or args.max_position_nd
+    # The seed envelope is diagnostic only. A solver bound must come from the
+    # mission/CLI so ASSET can explore outside the initial DSTE guess.
+    initial_position_bound = args.max_position_nd
     bounds = [initial_position_bound]
-    if target_state is not None and observed_position_bound is None:
+    if target_state is not None:
         while bounds[-1] < args.max_position_nd_max:
             bounds.append(min(args.max_position_nd_max, bounds[-1] * 2.0))
     solution = None
@@ -837,7 +1084,9 @@ def optimize(args):
         and dynamics_scales != [1.0]
         and model["type"] != "earth_moon_cr3bp"
     ):
-        raise ValueError("pure continuation is supported for earth_moon_cr3bp, eppr, and nbody")
+        raise ValueError(
+            "pure continuation is supported for earth_moon_cr3bp, eppr, and nbody"
+        )
     if ephemeris_model or dynamics_scales != [1.0]:
         stage_targets = [target_state] * len(dynamics_scales)
     if args.target == "lunar-circular-orbit" and args.stages > 1:
@@ -848,7 +1097,13 @@ def optimize(args):
         ]
     stage_guess = guess
     artifacts = ArtifactStore(args.output.parent)
-    multiphase = bool(args.mission and len(load_mission(args.mission)["phases"]) > 1)
+    multiphase = bool(
+        args.mission
+        and (
+            len(load_mission(args.mission)["phases"]) > 1
+            or len((trajectory_context or {}).get("segments", [])) > 1
+        )
+    )
     def trajectory_csv_rows(trajectory):
         return [
             [point[6], *point[:6], *point[7:10]]
@@ -861,6 +1116,7 @@ def optimize(args):
             args.perturbation_scale = stage_scale
             ode, model_lstar, tstar, ephemeris_frame = model_adapter.build_ode(
                 ast, model, metadata=metadata,
+                trajectory_context=trajectory_context,
                 perturbation_scale=stage_scale,
             )
         stage_solution = None
@@ -934,7 +1190,9 @@ def optimize(args):
     out_rows = trajectory_csv_rows(solution)
     write_csv(args.output, out_rows)
     if ephemeris_model:
-        write_csv(args.output.parent / "seed_model_frame.csv", [[row[0], *row[1:7]] for row in rows_for_model])
+        write_csv(args.output.parent / "seed_model_frame.csv", [
+            [row[0], *row[1:7]] for row in rows_for_model
+        ])
     terminal_delta = [solution[-1][i] - seed_guess[-1][i] for i in range(6)]
     metrics = trajectory_metrics(solution, rows_for_model, lstar, tstar)
     max_path_delta = metrics["max_state_delta_from_DSTE_seed_nd"]
@@ -948,11 +1206,25 @@ def optimize(args):
         and solver_status["converged"]
         if has_controls else solver_status["converged"]
     )
-    max_abs_position = float(max(abs(point[index]) for point in solution for index in range(3)))
-    position_bound_active = bool(has_controls and max_abs_position >= position_bound_used - max(args.tolerance * 10.0, 1.0e-8))
+    max_abs_position = float(max(
+        abs(point[index]) for point in solution for index in range(3)
+    ))
+    position_bound_active = bool(
+        has_controls
+        and max_abs_position >= position_bound_used - max(args.tolerance * 10.0, 1.0e-8)
+    )
     report = {
         "input": str(args.input), "output": str(args.output),
         "model": model,
+        "trajectory_context": trajectory_context,
+        "controls_source": (
+            "trajectory_document"
+            if seed_controls and has_controls
+            else "default_initial_guess"
+            if has_controls
+            else "not_applicable"
+        ),
+        "controls_used_as_initial_guess": bool(seed_controls and has_controls),
         "model_adapter": model_adapter.diagnostics(model),
         "dynamics_scales": dynamics_scales if ephemeris_model else [1.0],
         "target": args.target,
@@ -992,8 +1264,9 @@ def optimize(args):
         "control_bound_m_s2": args.max_accel_m_s2 if has_controls else None,
         "position_bound_abs_nd": position_bound_used if has_controls else None,
         "position_bound_initial_nd": initial_position_bound if has_controls else None,
+        "observed_position_envelope_nd": observed_position_bound,
         "position_bound_source": (
-            "trajectory_samples" if has_controls else "not_applicable"
+            "mission_or_cli" if has_controls else "not_applicable"
         ),
         "position_bound_auto_relaxed": position_bound_used > initial_position_bound if has_controls else False,
         "position_bound_attempts_nd": bounds if has_controls else None,
@@ -1056,7 +1329,9 @@ def main(argv=None):
     p_plot_trajectory.add_argument("input", type=Path)
     p_plot_trajectory.add_argument("--output-dir", type=Path, default=Path("plots"))
     p_plot_trajectory.set_defaults(func=plot_trajectory_command)
-    p_mission = sub.add_parser("validate-mission", help="validate a generic mission specification")
+    p_mission = sub.add_parser(
+        "validate-mission", help="validate a generic mission specification"
+    )
     p_mission.add_argument("input", type=Path)
     p_mission.set_defaults(func=validate_mission_command)
     p_trajectory = sub.add_parser(
@@ -1065,16 +1340,22 @@ def main(argv=None):
     )
     p_trajectory.add_argument("input", type=Path)
     p_trajectory.set_defaults(func=validate_trajectory_command)
-    p_solve = sub.add_parser("solve", help="solve a mission JSON using its configured seed path")
+    p_solve = sub.add_parser(
+        "solve", help="solve a mission JSON using its configured seed path"
+    )
     p_solve.add_argument("mission", type=Path)
-    p_solve.add_argument("--dry-run", action="store_true", help="validate the seed and print the resolved formulation")
-    p_solve.add_argument("--output", type=Path, help="run directory (default: <mission>_run)")
+    p_solve.add_argument("--dry-run", action="store_true",
+                         help="validate the seed and print the resolved formulation")
+    p_solve.add_argument("--output", type=Path,
+                         help="run directory (default: <mission>_run)")
     p_solve.set_defaults(func=solve_command)
     p_init = sub.add_parser("init-mission", help="write a starter mission JSON")
     p_init.add_argument("--model", choices=("cr3bp", "two-body"), default="cr3bp")
     p_init.add_argument("--output", type=Path, default=Path("mission.json"))
     p_init.set_defaults(func=init_mission_command)
-    p_from_dste = sub.add_parser("init-from-dste", help="create a starter mission from a DSTE export")
+    p_from_dste = sub.add_parser(
+        "init-from-dste", help="create a starter mission from a DSTE export"
+    )
     p_from_dste.add_argument("input", type=Path)
     p_from_dste.add_argument("--output", type=Path, default=Path("mission_from_dste.json"))
     p_from_dste.add_argument("--segments", type=int, default=100)
@@ -1191,8 +1472,11 @@ def main(argv=None):
         result = args.func(args)
         if isinstance(result, int):
             return result
+    except FileNotFoundError as exc:
+        print(f"error[INPUT_NOT_FOUND]: {exc}", file=sys.stderr)
+        return 3
     except (OSError, ValueError, RuntimeError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error[INPUT_OR_SOLVER]: {exc}", file=sys.stderr)
         return 2
     return 0
 
